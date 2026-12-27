@@ -39,77 +39,115 @@ def vertical_gradient(size, top, bottom):
     return img
 
 
+def _upper_band_top(nx):
+    """写真の上部青帯の上縁（左で下がり、中央上が最も高い弧）。"""
+    return -0.82 + 0.40 * (nx - 0.30) ** 2 - 0.10 * nx
+
+
+def _upper_band_bottom(nx):
+    return _upper_band_top(nx) + 0.27
+
+
+def _left_panel_edge(ny):
+    """写真の左青パネルの右縁（中央で右へ張る曲線）。"""
+    return -0.58 + 0.30 * ny * ny - 0.08 * ny
+
+
+def _lower_band_top(nx):
+    return 0.34 - 0.13 * nx
+
+
+def _lower_band_bottom(nx):
+    return 0.68 - 0.11 * nx
+
+
+def is_blue_panel(nx, ny):
+    """公式ボール写真（正面）の青パネル：上部の斜め帯・左パネル・下部の帯。"""
+    upper = _upper_band_top(nx) < ny < _upper_band_bottom(nx)
+    left = nx < _left_panel_edge(ny) and -0.45 < ny < _lower_band_top(nx)
+    lower = _lower_band_top(nx) < ny < _lower_band_bottom(nx)
+    return upper or left or lower
+
+
 def draw_ball(img, cx, cy, r):
-    """3x3公式ボール参考：黄色地＋青の太い帯パネル＋オレンジ継ぎ目。質感はグラデーションと陰影のみ（白い点々なし）。
-    ボール上に「3x3」の文字のみ（メーカー・団体ロゴは入れない）。"""
+    """3x3公式ボール写真参考：黄色地＋青帯パネル＋オレンジ継ぎ目。
+    光は上やや左から、影は下縁。粒感は同系色の細かい濃淡のみ（白い点々なし）。
+    ボール上の文字は「3x3」のみ（メーカー・団体ロゴは入れない）。"""
     ball = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     px = ball.load()
+    # 光源方向（上・やや左・手前）
+    lx, ly, lz = -0.30, -0.55, 0.78
     for y in range(r * 2):
         for x in range(r * 2):
             dx, dy = x - r, y - r
             d2 = dx * dx + dy * dy
             if d2 > r * r:
                 continue
-            light = max(0.0, 1.0 - math.sqrt((dx + r * 0.45) ** 2 + (dy + r * 0.5) ** 2) / (r * 1.9))
-            edge = math.sqrt(d2) / r
             nx, ny = dx / r, dy / r
-            # 公式ボールの青い帯：左右で太く、上下中央にも回り込む曲線パネル
-            boundary = 0.46 + 0.22 * ny * ny
-            if abs(nx) > boundary or (abs(ny) > 0.80 and abs(nx) < 0.30):
-                base = (16, 58, 150)       # 青パネル
+            nz = math.sqrt(max(0.0, 1.0 - nx * nx - ny * ny))
+            diffuse = max(0.0, nx * lx + ny * ly + nz * lz)
+            if is_blue_panel(nx, ny):
+                base = (13, 52, 138)       # 写真の濃い青
+            elif ny > _lower_band_bottom(nx):
+                base = (238, 140, 6)       # 下部は橙寄りの黄色
             else:
-                base = (248, 186, 20)      # 黄色パネル
-            shade = 0.52 + 0.72 * light - 0.30 * edge * edge
+                base = (250, 170, 10)      # 写真の山吹色
+            shade = 0.42 + 0.78 * diffuse
             px[x, y] = tuple(min(255, int(c * shade)) for c in base) + (255,)
-    d = ImageDraw.Draw(ball)
-    # 革の粒感：白い点々は使わず、同系色の濃淡だけで表現
+    # 革の細かい粒感：白は使わず、同系色の濃淡を密に
     grain = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     gd2 = ImageDraw.Draw(grain)
     rng = random.Random(42)
-    for _ in range(2600):
+    for _ in range(14000):
         a = rng.uniform(0, math.tau)
-        rr = r * math.sqrt(rng.uniform(0, 1)) * 0.985
+        rr = r * math.sqrt(rng.uniform(0, 1)) * 0.99
         x, y = r + rr * math.cos(a), r + rr * math.sin(a)
         nx, ny = (x - r) / r, (y - r) / r
-        boundary = 0.46 + 0.22 * ny * ny
-        blue = abs(nx) > boundary or (abs(ny) > 0.80 and abs(nx) < 0.30)
-        dot = max(1.2, r * rng.uniform(0.010, 0.020))
-        if rng.random() < 0.55:  # 凹み＝同系色の濃い影
-            fill = (6, 26, 78, 34) if blue else (150, 96, 0, 30)
-        else:                    # 凸み＝同系色の明るい面（白にはしない）
-            fill = (52, 104, 196, 28) if blue else (255, 206, 64, 26)
-        gd2.ellipse([x - dot, y - dot * 0.8, x + dot, y + dot * 0.8], fill=fill)
-    ball.alpha_composite(grain.filter(ImageFilter.GaussianBlur(max(1, r // 90))))
-    # 左上の柔らかい光沢（グラデーション）
-    gloss = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(gloss)
-    for i in range(24, 0, -1):
-        t = i / 24
-        gd.ellipse([r * (0.52 - 0.34 * t), r * (0.42 - 0.30 * t),
-                    r * (0.52 + 0.34 * t), r * (0.42 + 0.30 * t)],
-                   fill=(255, 236, 180, int(7 * (1 - t) + 2)))
-    ball.alpha_composite(gloss.filter(ImageFilter.GaussianBlur(max(2, r // 18))))
+        blue = is_blue_panel(nx, ny)
+        dot = max(0.8, r * rng.uniform(0.006, 0.013))
+        if rng.random() < 0.55:
+            fill = (5, 22, 70, 40) if blue else (158, 98, 0, 36)
+        else:
+            fill = (56, 108, 200, 32) if blue else (255, 208, 70, 30)
+        gd2.ellipse([x - dot, y - dot * 0.85, x + dot, y + dot * 0.85], fill=fill)
+    ball.alpha_composite(grain.filter(ImageFilter.GaussianBlur(max(1, r // 160))))
     d = ImageDraw.Draw(ball)
-    # 継ぎ目はオレンジ（公式ボールどおり）。溝の影と縁の光で立体感を出す
-    seam = (232, 92, 4, 255)
-    w = max(4, r // 30)
-    def seams(draw, fill, width, dx=0, dy=0):
-        draw.line([(dx, r + dy), (r * 2 + dx, r + dy)], fill=fill, width=width)
-        draw.line([(r + dx, dy), (r + dx, r * 2 + dy)], fill=fill, width=width)
-        draw.arc([-r * 0.55 + dx, r * 0.08 + dy, r * 0.75 + dx, r * 1.92 + dy],
-                 start=-78, end=78, fill=fill, width=width)
-        draw.arc([r * 1.25 + dx, r * 0.08 + dy, r * 2.55 + dx, r * 1.92 + dy],
-                 start=102, end=258, fill=fill, width=width)
-    seams(d, (120, 44, 0, 160), w + max(2, w // 2), dy=max(1, w // 3))  # 溝の影
-    seams(d, seam, w)
-    seams(d, (255, 166, 88, 150), max(2, w // 3), dy=-max(1, w // 3))   # 縁の光
-    d.ellipse([2, 2, r * 2 - 2, r * 2 - 2], outline=(30, 30, 40, 255), width=w)
-    # 「3x3」の文字（公式ボールの表記位置＝右下寄り、少し傾ける）
+
+    def pt(nx, ny):
+        return (r + nx * r, r + ny * r)
+
+    def curve(points_fn, lo, hi, steps=60):
+        return [pt(t, points_fn(t)) for t in
+                (lo + (hi - lo) * i / steps for i in range(steps + 1))]
+
+    # オレンジ継ぎ目：溝の影→本体→縁の光の順に重ねて立体感を出す
+    seam_paths = [
+        curve(_upper_band_top, -0.98, 0.98),          # 上部青帯の上縁
+        curve(_upper_band_bottom, -0.98, 0.98),       # 上部青帯の下縁
+        curve(_lower_band_top, -0.98, 0.98),          # 下部青帯の上縁
+        curve(_lower_band_bottom, -0.98, 0.98),       # 下部青帯の下縁
+        [pt(_left_panel_edge(t), t) for t in
+         (-0.45 + 0.85 * i / 40 for i in range(41))],  # 左パネルの右縁
+        curve(lambda nx: -0.04 - 0.10 * nx - 0.06 * nx * nx, -0.92, 0.98),  # 中央の横継ぎ目
+        curve(lambda nx: 0.94 - 0.38 * nx * nx, -0.72, 0.72),      # 下部パネルの弧
+    ]
+    w = max(4, r // 26)
+    for path in seam_paths:
+        d.line([(x, y + w * 0.45) for x, y in path], fill=(120, 52, 0, 160),
+               width=w, joint="curve")
+    for path in seam_paths:
+        d.line(path, fill=(233, 93, 4, 255), width=w, joint="curve")
+    for path in seam_paths:
+        d.line([(x, y - w * 0.45) for x, y in path], fill=(255, 150, 60, 110),
+               width=max(2, w // 2), joint="curve")
+    # 輪郭（写真の暗い縁）
+    d.ellipse([2, 2, r * 2 - 2, r * 2 - 2], outline=(46, 34, 20, 255), width=max(3, r // 40))
+    # 「3x3」の文字（写真の表記位置＝右下、少し傾ける）
     label = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     ld = ImageDraw.Draw(label)
-    ld.text((r * 1.02, r * 1.30), "3x3", font=font(int(r * 0.50)),
-            fill=(18, 18, 22, 255), anchor="mm")
-    label = label.rotate(8, resample=Image.BICUBIC, center=(r * 1.02, r * 1.30))
+    ld.text((r * 1.38, r * 1.18), "3x3", font=font(int(r * 0.42)),
+            fill=(16, 16, 20, 255), anchor="mm")
+    label = label.rotate(7, resample=Image.BICUBIC, center=(r * 1.38, r * 1.18))
     ball.alpha_composite(label)
     mask = Image.new("L", (r * 2, r * 2), 0)
     ImageDraw.Draw(mask).ellipse([0, 0, r * 2, r * 2], fill=255)
