@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>使い方 | バスケ スコアシート - 3x3用</title>
+<style>
+  body { font-family: sans-serif; line-height: 1.8; color: #222; max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5em; border-bottom: 3px solid #e65100; padding-bottom: 8px; }
+  h2 { font-size: 1.15em; margin-top: 2em; color: #e65100; }
+  h3 { font-size: 1em; margin-top: 1.4em; }
+  p, li { margin: 0.5em 0; }
+  img.shot { display: block; max-width: 320px; width: 100%; margin: 12px auto; border: 1px solid #ddd; border-radius: 8px; }
+  img.shot-wide { display: block; max-width: 640px; width: 100%; margin: 12px auto; border: 1px solid #ddd; border-radius: 8px; }
+  .note { background: #fff3e0; border-left: 4px solid #e65100; padding: 10px 14px; margin: 12px 0; }
+  .toc { background: #fafafa; border: 1px solid #eee; border-radius: 8px; padding: 12px 20px; }
+  footer { margin-top: 3em; color: #555; border-top: 1px solid #eee; padding-top: 12px; }
+</style>
+</head>
+<body>
+<h1>バスケ スコアシート - 3x3用 の使い方</h1>
+<p>3x3バスケットボールのスコアシートを、スマホ・タブレットでタップ記録するアプリです。
+選手をタップして得点・ファウルを記録すると、3x3スコアシートの様式に自動で記入されます。</p>
+
+<div class="toc">
+<strong>目次</strong>
+<ol>
+  <li><a href="#flow">基本の流れ</a></li>
+  <li><a href="#record">記録する</a></li>
+  <li><a href="#sub">交代する</a></li>
+  <li><a href="#fix">修正・取り消し</a></li>
+  <li><a href="#info">試合情報と選手登録</a></li>
+  <li><a href="#sheet">シートの保存・共有</a></li>
+  <li><a href="#settings">設定</a></li>
+  <li><a href="#data">データについて</a></li>
+</ol>
+</div>
+
+<h2 id="flow">1. 基本の流れ</h2>
+<ol>
+  <li><strong>試合情報</strong>タブで、大会名・日付・開始時刻・コート・カテゴリ・審判などを入力します。</li>
+  <li><strong>選手登録</strong>タブで、各チーム5人まで背番号と名前を登録し、最初にコートに入る3人を選びます。</li>
+  <li><strong>記録</strong>タブで、コート内の選手をタップして得点やファウルを記録します。</li>
+  <li>同点のまま通常が終わったら、記録する時間を<strong>延長</strong>に切り替えて続けます。</li>
+  <li>試合が終わったら<strong>スコアシート</strong>タブで様式を確認し、画像・PDFで保存したり共有したりします。</li>
+</ol>
+<div class="note">通常は<strong>21点先取</strong>、延長は<strong>先に2点を取ったチームの勝ち</strong>です（2点差ではありません）。
+勝敗が決まると画面に表示されます。タイマー（ゲームクロック・ショットクロック）の表示はありません。</div>
+<p>初めて使うときは、サンプル試合で操作を試せます。サンプル試合は設定タブから削除できます。</p>
+
+<h2 id="record">2. 記録する</h2>
+<img class="shot" src="images/help/phone360-record.png" alt="記録画面">
+<h3>得点・ファウルの記録</h3>
+<ol>
+  <li>記録タブで、コート内の選手をタップします。</li>
+  <li>選手の下に記録ボタンが出るので、<strong>1点</strong>・<strong>2点</strong>・<strong>フリースロー1点</strong>・
+  <strong>ファウル</strong>・<strong>アンスポーツマンライク</strong>のいずれかをタップします。</li>
+</ol>
+<ul>
+  <li>得点は1点・2点・フリースロー1点を区別して記録され、シートのランニングスコアにも
+  記号（1点＝斜線、2点＝丸で囲む、フリースロー＝黒丸）で反映されます。</li>
+  <li>ファウルは選手ごとに記録され、チームファウル数にも数えられます。</li>
+  <li>アンスポーツマンライクは選手ごとに数え、<strong>2回で退場</strong>として表示されます。</li>
+  <li>間違えた選手を選んでしまったときは、別の選手をタップし直してください。</li>
+</ul>
+<h3>タイムアウト</h3>
+<p>各チームの「タイムアウト」ボタンをタップすると記録されます。タイムアウトは<strong>各チーム1回</strong>です。
+記録済みのチームは「タイムアウト済み」と表示されます。</p>
+<h3>通常／延長の切り替え</h3>
+<p>画面上部の「記録する時間」で<strong>通常</strong>と<strong>延長</strong>を切り替えます。
+延長で記録した得点は、シートにも延長として記入されます。
+通常が同点でないときに延長へ切り替えようとすると、確認の表示が出ます。</p>
+<h3>試合終了</h3>
+<p>勝敗が決まると勝ちチームが表示されます。試合情報タブの「試合終了（最終スコアを確定）」で
+最終スコアを確定できます。プロテスト（Game protest requested）がある場合は、試合情報タブで
+チェックを入れ、プロテストしたチーム名を入力してください。</p>
+
+<h2 id="sub">3. 交代する</h2>
+<ol>
+  <li>記録タブで、<strong>ベンチ</strong>の選手（入る選手）をタップします。</li>
+  <li>次に、交代する<strong>コート内</strong>の選手（出る選手）をタップします。</li>
+</ol>
+<p>コート内は常に3人、残りはベンチとして表示されます。交代の記録はシートにも反映されます。
+退場した選手はコートに戻せません。</p>
+
+<h2 id="fix">4. 修正・取り消し</h2>
+<h3>直前の記録を取り消す</h3>
+<p>記録直後に表示される「取り消す」ボタン、または画面右上の「元に戻す」で、直前の記録を取り消せます。</p>
+<h3>古い記録を修正する</h3>
+<p><strong>修正</strong>タブに記録の一覧が出ます。直したい記録を選ぶと、選手・記録の種別
+（1点／2点／フリースロー／ファウル／アンスポーツマンライク／タイムアウトなど）・
+通常／延長を変更したり、その記録を削除したりできます。
+修正した内容はスコア・チームファウル・シートのすべてに反映されます。</p>
+
+<h2 id="info">5. 試合情報と選手登録</h2>
+<img class="shot" src="images/help/phone360-info.png" alt="試合情報画面">
+<h3>試合情報</h3>
+<ul>
+  <li>大会名、試合番号、日付、開始時刻、コート、カテゴリ（男子／女子など）を入力できます。</li>
+  <li>審判 #1・審判 #2、スーパーバイザー、スコアラー、タイマー、ショットクロックなどの
+  役員名も入力でき、シートに記入されます。</li>
+  <li>チーム名とユニフォームの色もここで設定します。</li>
+  <li>入力は自動で保存されます。新しい試合を始めるときは「＋ 新しい試合」をタップしてください。</li>
+</ul>
+<h3>選手登録</h3>
+<img class="shot-wide" src="images/help/tablet820-roster.png" alt="選手登録画面（タブレット）">
+<ul>
+  <li>各チーム<strong>5人まで</strong>、背番号と名前を登録できます。</li>
+  <li>登録した選手の中から、最初にコートに入る3人を選んでください。残りはベンチになります。</li>
+  <li>試合の途中でも選手登録タブで名前や背番号を直せます。</li>
+</ul>
+
+<h2 id="sheet">6. シートの保存・共有</h2>
+<img class="shot" src="images/help/phone360-sheet.png" alt="スコアシート画面">
+<p><strong>スコアシート</strong>タブでは、記録が3x3スコアシートの様式に自動で入った状態を確認できます。
+「＋ 拡大」「－ 縮小」「全体を表示」で表示の大きさを変えられます。</p>
+<ul>
+  <li><strong>画像を保存</strong>：シートを画像ファイルとして端末に保存します。</li>
+  <li><strong>PDFで保存</strong>：シートをPDFファイルとして端末に保存します。</li>
+  <li><strong>画像を共有／PDFを共有</strong>：LINEやメールなどのアプリへそのまま送れます。</li>
+</ul>
+<p>ランニングスコアの記号は、1点＝斜線、2点＝丸で囲む、フリースロー＝黒丸です。
+チームファウル、アンスポーツマンライク、タイムアウト、交代、最終スコアも様式に記入されます。</p>
+
+<h2 id="settings">7. 設定</h2>
+<img class="shot" src="images/help/phone360-settings.png" alt="設定画面">
+<ul>
+  <li><strong>試合一覧を開く</strong>：保存した過去の試合（最大200件）を開いたり削除したりできます。</li>
+  <li><strong>試合中は画面を消さない（スリープ防止）</strong>：記録中に画面が暗くならないようにします。</li>
+  <li><strong>広告を消す（買い切り）</strong>：一度の購入でバナー広告が消えます。
+  機種変更などで購入が反映されないときは「購入を復元」をタップしてください。結果は必ず表示されます。</li>
+  <li><strong>更新を確認する</strong>：新しい版があるか確認します。</li>
+  <li><strong>使い方（ヘルプ）／プライバシーポリシー</strong>：このページと情報の取り扱いを開きます。</li>
+  <li><strong>フィードバックを送る</strong>：不具合やご要望はこちらからどうぞ。</li>
+  <li><strong>初回案内をもう一度見る</strong>：最初の案内を再表示します。</li>
+</ul>
+<p>広告は試合情報・試合一覧・設定の下部だけに表示され、記録・修正・スコアシート・選手登録の
+画面には表示されません。</p>
+
+<h2 id="data">8. データについて</h2>
+<ul>
+  <li>試合の記録・選手名・設定は、すべて<strong>端末の中だけ</strong>に保存されます。
+  開発者や第三者のサーバーへ送信されることはありません。</li>
+  <li>試合は<strong>最大200件</strong>まで保存されます。古い試合は試合一覧から削除できます。</li>
+  <li><strong>バックアップを書き出す</strong>で全試合のデータをファイルに書き出し、
+  <strong>バックアップから戻す</strong>で読み込めます。機種変更のときにご利用ください。</li>
+  <li>アプリを削除すると、端末内のデータも削除されます。大切な試合は事前に
+  バックアップやシートの保存をおすすめします。</li>
+</ul>
+
+<footer>
+<p>作：バスケおっさん</p>
+</footer>
+</body>
+</html>

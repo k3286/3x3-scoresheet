@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>バスケ スコアシート - 3x3用</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 初回案内（サンプル試合）のバナー -->
+<div id="guideBanner" class="guide-banner" style="display:none" role="status">
+  <div class="guide-head">
+    <span class="guide-chip">サンプル試合</span>
+    <span id="guideProgress" class="guide-progress">1 / 5</span>
+    <button type="button" id="btnGuideClose" class="guide-close">閉じる</button>
+  </div>
+  <div id="guideTitle" class="guide-title"></div>
+  <div class="guide-nav">
+    <button type="button" id="btnGuidePrev" class="btn-line btn-small">← 前へ</button>
+    <button type="button" id="btnGuideNext" class="btn-line btn-small">次へ →</button>
+  </div>
+</div>
+
+<header id="appbar">
+  <h1>🏀 バスケ スコアシート - 3x3用</h1>
+  <div class="appbar-actions">
+    <button id="btnGameListTop" type="button" style="display:none">試合一覧</button>
+    <button id="btnUndo" type="button">↩ 元に戻す</button>
+  </div>
+</header>
+
+<nav id="tabs">
+  <button type="button" data-tab="info" class="active">試合情報</button>
+  <button type="button" data-tab="roster">選手登録</button>
+  <button type="button" data-tab="record">記録</button>
+  <button type="button" data-tab="fix">修正</button>
+  <button type="button" data-tab="sheet" class="tab-wide">スコアシート</button>
+  <button type="button" data-tab="settings">設定</button>
+</nav>
+
+<div id="toast" class="toast" style="display:none" role="status"></div>
+
+<main>
+  <!-- ===== 試合情報 ===== -->
+  <section id="tab-info" class="tabpage active">
+    <button id="btnNewGame" type="button" class="btn-newgame">＋ 新しい試合</button>
+    <p class="hint">今の試合は「過去の試合」に自動で保存されます。チーム名・選手は「選手登録」タブで入力します。</p>
+    <h2>試合情報</h2>
+    <div class="form-grid">
+      <label>大会名 <input type="text" id="gTournament" placeholder="例）さくらカップ"></label>
+      <label>日付 <span class="date-wrap"><input type="text" id="gDateText" placeholder="yyyy/mm/dd" readonly><input type="date" id="gDate" class="date-native" tabindex="-1" aria-label="日付を選ぶ"></span></label>
+      <label>開始時刻 <input type="time" id="gTime"></label>
+      <label>コート <input type="text" id="gCourt" placeholder="例）Bコート"></label>
+      <label>カテゴリ <input type="text" id="gCategory" placeholder="例）女子"></label>
+      <label>試合番号 <input type="text" id="gGameNo" placeholder="例）12"></label>
+    </div>
+    <h2>審判・役員</h2>
+    <div class="form-grid">
+      <label>審判 #1 <input type="text" id="gReferee1"></label>
+      <label>審判 #2 <input type="text" id="gReferee2"></label>
+      <label>スーパーバイザー <input type="text" id="gSupervisor"></label>
+      <label>スコアラー <input type="text" id="gScorer"></label>
+      <label>タイマー <input type="text" id="gTimer"></label>
+      <label>ショットクロック <input type="text" id="gShotClock"></label>
+    </div>
+    <h2>試合の設定</h2>
+    <div class="form-grid">
+      <label>1st possession（最初の攻撃）
+        <select id="gFirstPossession">
+          <option value="">未定</option>
+          <option value="A">チームA</option>
+          <option value="B">チームB</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="gFinished"> 試合終了（最終スコアを確定）</label>
+      <label class="check"><input type="checkbox" id="gProtest"> プロテスト（Game protest requested）あり</label>
+      <label>プロテストしたチーム名 <input type="text" id="gProtestTeam"></label>
+    </div>
+    <p class="hint">通常は21点先取、延長は先に2点差をつけたチームの勝ちです。タイムアウトは各チーム1回、アンスポーツマンライクは選手ごと2回で退場です。</p>
+    <h2>過去の試合</h2>
+    <p class="hint">最新10件まで表示します（保存は最大200件）。古い試合は設定タブの「試合一覧」で検索できます。</p>
+    <div id="archiveList"></div>
+  </section>
+
+  <!-- ===== 選手登録 ===== -->
+  <section id="tab-roster" class="tabpage">
+    <p class="hint">各チーム5人まで登録できます。コート内の3人は「記録」タブで交代できます（ベンチの選手をタップ → 交代するコート内の選手をタップ）。</p>
+    <div id="rosterEditors"></div>
+  </section>
+
+  <!-- ===== 記録 ===== -->
+  <section id="tab-record" class="tabpage">
+    <div id="recordMain">
+      <div class="board" id="scoreBoard"></div>
+      <div class="period-bar">
+        <span>記録する時間：</span>
+        <button type="button" id="periodReg" class="pill">通常</button>
+        <button type="button" id="periodOt" class="pill">延長</button>
+        <span class="period-note">21点先取／延長は先に2点差</span>
+      </div>
+      <p class="hint" id="swapHint" style="display:none"></p>
+      <div id="recordPanels"></div>
+      <div id="recordDock"></div>
+    </div>
+    <div id="recordSheetSide">
+      <h3 class="side-title">スコアシート（入力に合わせて自動で反映）</h3>
+      <canvas id="sheetPreview" width="1050" height="1485"></canvas>
+    </div>
+  </section>
+
+  <!-- ===== 修正 ===== -->
+  <section id="tab-fix" class="tabpage">
+    <h2>記録の修正</h2>
+    <p class="hint">これまでの記録の一覧です。行をタップすると、その記録の選手・種別・通常／延長を変更したり、1件だけ削除したりできます。直すと合計とスコアシートにも反映されます。</p>
+    <div id="fixList"></div>
+  </section>
+
+  <!-- ===== スコアシート ===== -->
+  <section id="tab-sheet" class="tabpage">
+    <div class="sheet-zoom">
+      <button id="btnZoomOut" type="button">－ 縮小</button>
+      <span id="zoomLabel">100%</span>
+      <button id="btnZoomIn" type="button">＋ 拡大</button>
+      <button id="btnZoomFit" type="button">全体を表示</button>
+    </div>
+    <div class="sheet-scroll" id="sheetScroll">
+      <canvas id="sheetCanvas" width="2100" height="2970"></canvas>
+    </div>
+    <p class="hint">記録した得点・ファウル・タイムアウトが、この様式に自動で入ります。ランニングスコアの記号は、1点＝斜線、2点＝丸で囲む、フリースロー＝黒丸です。ピンチで拡大もできます。</p>
+    <div class="sheet-finish">
+      <label class="check"><input type="checkbox" id="sFinished"> 試合終了（最終スコアを確定）</label>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" data-act="saveImage" class="btn-primary">🖼 画像を保存</button>
+      <button type="button" data-act="shareImage" class="btn-line">📤 画像を共有</button>
+      <button type="button" data-act="savePdf" class="btn-line">📄 PDFで保存</button>
+      <button type="button" data-act="sharePdf" class="btn-line">📤 PDFを共有</button>
+    </div>
+  </section>
+
+  <!-- ===== 設定 ===== -->
+  <section id="tab-settings" class="tabpage">
+    <div id="gameListPanel" style="display:none">
+      <button id="btnCloseGameList" type="button" class="btn-line">← 設定に戻る</button>
+      <h2>試合一覧</h2>
+      <p class="hint">保存された過去の試合の一覧です（最大200件まで保存、表示は最新20件まで）。大会名・チーム名で検索したり、月で絞り込んだりできます。「開く」を押すと、その試合を開いて見直せます。今入力中の試合は自動で保存されます。</p>
+      <div class="game-list-tools">
+        <input type="search" id="gameListSearch" placeholder="大会名・チーム名で検索" aria-label="試合を検索">
+        <select id="gameListMonth" aria-label="月で絞り込み"><option value="">すべての月</option></select>
+      </div>
+      <p class="hint" id="gameListCount"></p>
+      <div id="gameList"></div>
+    </div>
+    <div id="settingsMain">
+      <h2>設定・その他</h2>
+      <h2>試合一覧</h2>
+      <p class="hint">過去の試合を一覧で見返せます（最大200件まで保存、表示は最新20件まで）。検索と月での絞り込みができます。</p>
+      <div><button id="btnOpenGameList" type="button" class="btn-line">📋 試合一覧を開く</button></div>
+
+      <h2>初回案内・サンプル試合</h2>
+      <p class="hint">初めて開いたときに表示される案内（サンプル試合「さくら対ひまわり」で、選手登録→記録→交代→シートの順に練習できます）を、もう一度最初から見ることができます。</p>
+      <div>
+        <button id="btnGuideRestart" type="button" class="btn-line">🎓 初回案内をもう一度見る</button>
+        <button id="btnSampleDelete" type="button" class="btn-line">🗑 サンプル試合を削除</button>
+      </div>
+
+      <h2>バックアップ</h2>
+      <p class="hint">試合データを1つのファイルに書き出しておくと、機種変更や故障のときに、そのファイルから元通りに戻せます。進行中の試合と過去の試合が全部入ります。</p>
+      <div>
+        <button id="btnBackupExport" type="button" class="btn-line">💾 バックアップを書き出す</button>
+        <button id="btnBackupImport" type="button" class="btn-line">📂 バックアップから戻す</button>
+      </div>
+      <input type="file" id="backupFileInput" accept=".json,application/json" style="display:none">
+      <p class="hint" id="backupStatus"></p>
+
+      <h2>画面</h2>
+      <div class="form-grid checks">
+        <label class="check"><input type="checkbox" id="chkKeepScreenOn"> 試合中は画面を消さない（スリープ防止）</label>
+      </div>
+
+      <h2>広告</h2>
+      <p class="hint">本アプリは無料で、試合情報タブと設定タブ（試合一覧画面を含む）の下部にバナー広告を表示します。買い切り（¥500）で広告を消すこともできます（購入後はすべての広告が表示されなくなります）。購入いただくと、アプリの開発・運営の活動費に役立ちます。</p>
+      <div>
+        <button id="btnRemoveAds" type="button" class="btn-line">🚫 広告を消す（買い切り）</button>
+        <button id="btnRestorePurchase" type="button" class="btn-line">↩ 購入を復元</button>
+      </div>
+      <p class="hint" id="removeAdsStatus"></p>
+
+      <h2>アプリ情報</h2>
+      <div class="info-list">
+        <div class="info-row"><span>バージョン</span><span class="info-val" id="settingsVersion"></span></div>
+        <button type="button" class="info-row info-link" id="linkHelp">使い方（ヘルプ）<span class="info-chev">›</span></button>
+        <button type="button" class="info-row info-link" id="linkPrivacy">プライバシーポリシー<span class="info-chev">›</span></button>
+        <button type="button" class="info-row info-link" id="linkFeedback">フィードバックを送る<span class="info-chev">›</span></button>
+        <button type="button" class="info-row info-link" id="btnCheckUpdate">更新を確認する<span class="info-chev">›</span></button>
+      </div>
+      <p class="hint" id="updateCheckStatus"></p>
+      <p class="hint">リンクはブラウザで開きます。感想・不具合・ご要望は「フィードバックを送る」からどうぞ。</p>
+    </div>
+  </section>
+</main>
+
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

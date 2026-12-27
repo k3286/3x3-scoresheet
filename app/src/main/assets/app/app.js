@@ -1,0 +1,1567 @@
+/* バスケ スコアシート - 3x3用 本体
+ * 単一ページ + タブ構成（既存スコアシートアプリと同じ方式）。
+ * データは localStorage に自動保存。記録ロジックは logic.js（純粋関数）。
+ * シートは scoresheet.html の様式（A4・mm座標）を canvas に描き、
+ * 記録から自動記入する。保存・共有は Android ブリッジ（無ければダウンロード）。 */
+'use strict';
+
+var APP_VERSION = '1.0';
+var APP_VERSION_CODE = 1;
+var HELP_URL = 'https://k3286.github.io/3x3-scoresheet/help.html';
+var PRIVACY_URL = 'https://k3286.github.io/3x3-scoresheet/privacy-policy.html';
+var FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
+var UPDATE_INFO_URL = 'https://k3286.github.io/3x3-scoresheet/version.json';
+var UPDATE_DISMISS_KEY = 'scoresheet3x3-update-dismissed';
+var DB_KEY = 'scoresheet3x3-db-v1';
+var SETTINGS_KEY = 'scoresheet3x3-settings-v1';
+var MAX_ARCHIVE = 200;
+var L = window.Sheet3x3Logic;
+
+function byId(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+function todayText() {
+  var d = new Date();
+  return d.getFullYear() + '/' + pad2(d.getMonth() + 1) + '/' + pad2(d.getDate());
+}
+function bridgeHas(obj, method) {
+  try { return !!(obj && typeof obj[method] === 'function'); } catch (e) { return false; }
+}
+var toastTimer = null;
+function toast(msg) {
+  var el = byId('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { el.style.display = 'none'; }, 2600);
+}
+
+/* ================= データ ================= */
+var db = { current: null, archive: [] };
+var settings = { keepScreenOn: false, guideSeen: false };
+var ui = {
+  tab: 'info',
+  selected: null,        // { team, idx }
+  swapPending: null,     // { team, idx } 交代で入るベンチ選手
+  editingEventId: null,
+  gameListOpen: false,
+  guideStep: -1
+};
+
+function sampleGame() {
+  var g = L.newGame('sample');
+  g.sample = true;
+  g.info = {
+    tournament: 'さくらカップ', date: todayText(), time: '14:30',
+    category: '女子', gameNo: '12', court: 'Bコート',
+    referee1: '審判 はなこ', referee2: '審判 たろう', supervisor: '監督 みどり',
+    scorer: '記録 あおい', timer: '時計 そら', shotClock: '計時 かぜ',
+    protest: false, protestTeam: ''
+  };
+  g.firstPossession = 'A';
+  g.teams.A = {
+    name: 'さくら', color: '白', onCourt: [0, 1, 2],
+    players: [
+      { no: '4', name: 'さくら' }, { no: '5', name: 'はな' }, { no: '7', name: 'ゆきの' },
+      { no: '9', name: 'つむぎ' }, { no: '10', name: 'かえで' }
+    ]
+  };
+  g.teams.B = {
+    name: 'ひまわり', color: '青', onCourt: [0, 1, 2],
+    players: [
+      { no: '4', name: 'ひまわり' }, { no: '5', name: 'なつみ' }, { no: '7', name: 'ゆうか' },
+      { no: '9', name: 'めい' }, { no: '10', name: 'しおり' }
+    ]
+  };
+  g.events = [
+    { id: 's1', type: 'score', team: 'A', player: 0, points: 1, kind: 'field', period: 'reg' },
+    { id: 's2', type: 'score', team: 'B', player: 1, points: 2, kind: 'field', period: 'reg' },
+    { id: 's3', type: 'foul', team: 'B', player: 2, points: 1, kind: 'field', period: 'reg' },
+    { id: 's4', type: 'score', team: 'A', player: 2, points: 1, kind: 'ft', period: 'reg' }
+  ];
+  return g;
+}
+
+function loadDb() {
+  try {
+    var raw = localStorage.getItem(DB_KEY);
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.current) {
+        db.current = L.normalizeGame(parsed.current);
+        db.archive = (Array.isArray(parsed.archive) ? parsed.archive : [])
+          .map(L.normalizeGame).slice(0, MAX_ARCHIVE);
+        return;
+      }
+    }
+  } catch (e) { /* 壊れていたらサンプルから始める */ }
+  db.current = sampleGame();
+  db.archive = [];
+}
+function loadSettings() {
+  try {
+    var raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) {
+      var p = JSON.parse(raw);
+      settings.keepScreenOn = !!p.keepScreenOn;
+      settings.guideSeen = !!p.guideSeen;
+    }
+  } catch (e) { /* 既定値のまま */ }
+}
+function saveDb() {
+  try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch (e) { /* 容量不足でも画面は続ける */ }
+}
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+}
+function game() { return db.current; }
+function state() { return L.computeState(db.current); }
+function gameHasContent(g) {
+  return !!(g.events.length || g.teams.A.name || g.teams.B.name || g.info.tournament);
+}
+function archiveCurrent() {
+  if (gameHasContent(db.current)) {
+    db.archive.unshift(db.current);
+    db.archive = db.archive.slice(0, MAX_ARCHIVE);
+  }
+}
+
+/* ================= タブ・広告表示 ================= */
+/* 広告は試合情報・試合一覧・設定の下だけ（記録・修正・シート・選手登録には出さない） */
+function adVisibleForTab(tab) {
+  return tab === 'info' || tab === 'settings';
+}
+function notifyAdVisibility() {
+  if (bridgeHas(window.AndroidAd, 'setBannerVisible')) {
+    try { window.AndroidAd.setBannerVisible(adVisibleForTab(ui.tab)); } catch (e) {}
+  }
+}
+function switchTab(tab) {
+  ui.tab = tab;
+  var buttons = document.querySelectorAll('#tabs button');
+  buttons.forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
+  document.querySelectorAll('.tabpage').forEach(function (p) {
+    p.classList.toggle('active', p.id === 'tab-' + tab);
+  });
+  byId('btnGameListTop').style.display = tab === 'info' ? '' : 'none';
+  window.scrollTo(0, 0);
+  notifyAdVisibility();
+  if (tab === 'record') renderRecord();
+  if (tab === 'fix') renderFix();
+  if (tab === 'sheet') drawSheet();
+  if (tab === 'roster') renderRoster();
+}
+
+/* ================= 試合情報 ================= */
+var INFO_FIELDS = [
+  ['gTournament', 'tournament'], ['gTime', 'time'], ['gCourt', 'court'],
+  ['gCategory', 'category'], ['gGameNo', 'gameNo'],
+  ['gReferee1', 'referee1'], ['gReferee2', 'referee2'], ['gSupervisor', 'supervisor'],
+  ['gScorer', 'scorer'], ['gTimer', 'timer'], ['gShotClock', 'shotClock'],
+  ['gProtestTeam', 'protestTeam']
+];
+function renderInfo() {
+  var g = game();
+  INFO_FIELDS.forEach(function (pair) { byId(pair[0]).value = g.info[pair[1]] || ''; });
+  byId('gDateText').value = g.info.date || '';
+  byId('gDate').value = (g.info.date || '').replace(/\//g, '-');
+  byId('gFirstPossession').value = g.firstPossession || '';
+  byId('gFinished').checked = !!g.finished;
+  byId('gProtest').checked = !!g.info.protest;
+  byId('sFinished').checked = !!g.finished;
+  renderArchiveList();
+}
+function wireInfo() {
+  INFO_FIELDS.forEach(function (pair) {
+    byId(pair[0]).addEventListener('input', function (e) {
+      game().info[pair[1]] = e.target.value;
+      saveDb();
+    });
+  });
+  byId('gDate').addEventListener('change', function (e) {
+    var v = e.target.value; // yyyy-mm-dd
+    game().info.date = v ? v.replace(/-/g, '/') : '';
+    byId('gDateText').value = game().info.date;
+    saveDb();
+  });
+  byId('gFirstPossession').addEventListener('change', function (e) {
+    game().firstPossession = e.target.value;
+    saveDb();
+  });
+  byId('gFinished').addEventListener('change', function (e) { setFinished(e.target.checked); });
+  byId('sFinished').addEventListener('change', function (e) { setFinished(e.target.checked); });
+  byId('gProtest').addEventListener('change', function (e) {
+    game().info.protest = e.target.checked;
+    saveDb();
+  });
+  byId('btnNewGame').addEventListener('click', function () {
+    if (gameHasContent(game()) &&
+        !window.confirm('新しい試合を始めますか？\n今の試合は「過去の試合」に自動で保存されます。')) return;
+    archiveCurrent();
+    db.current = L.newGame();
+    db.current.info.date = todayText();
+    ui.selected = null;
+    ui.swapPending = null;
+    saveDb();
+    renderAll();
+    toast('新しい試合を始めました');
+  });
+}
+function setFinished(on) {
+  game().finished = !!on;
+  byId('gFinished').checked = !!on;
+  byId('sFinished').checked = !!on;
+  saveDb();
+  renderRecord();
+  if (ui.tab === 'sheet') drawSheet();
+}
+
+function gameRowHtml(g, idx, source) {
+  var st = L.computeState(g);
+  var title = (g.info.tournament || '（大会名なし）') + '　' +
+    L.teamLabel(g, 'A') + ' 対 ' + L.teamLabel(g, 'B');
+  var sub = [g.info.date, g.info.gameNo ? '試合No.' + g.info.gameNo : '',
+    g.sample ? 'サンプル試合' : ''].filter(Boolean).join('　');
+  return '<div class="game-row"><div class="game-main">' +
+    '<div class="game-title">' + esc(title) + '</div>' +
+    '<div class="game-sub">' + esc(sub) + '</div></div>' +
+    '<div class="game-score">' + st.score.A + ' - ' + st.score.B + '</div>' +
+    '<button type="button" class="btn-line btn-small" data-open-game="' + source + ':' + idx + '">開く</button>' +
+    '<button type="button" class="btn-line btn-small btn-danger-line" data-delete-game="' + source + ':' + idx + '">削除</button>' +
+    '</div>';
+}
+function renderArchiveList() {
+  var el = byId('archiveList');
+  if (!db.archive.length) {
+    el.innerHTML = '<p class="empty-note">過去の試合はまだありません。</p>';
+    return;
+  }
+  el.innerHTML = db.archive.slice(0, 10).map(function (g, i) {
+    return gameRowHtml(g, i, 'archive');
+  }).join('');
+}
+function openArchivedGame(idx) {
+  var target = db.archive[idx];
+  if (!target) return;
+  db.archive.splice(idx, 1);
+  archiveCurrent();
+  db.current = target;
+  ui.selected = null;
+  ui.swapPending = null;
+  saveDb();
+  renderAll();
+  switchTab('info');
+  toast('試合を開きました');
+}
+function deleteArchivedGame(idx) {
+  var target = db.archive[idx];
+  if (!target) return;
+  if (!window.confirm('この試合を削除しますか？\n' +
+      L.teamLabel(target, 'A') + ' 対 ' + L.teamLabel(target, 'B'))) return;
+  db.archive.splice(idx, 1);
+  saveDb();
+  renderArchiveList();
+  renderGameList();
+}
+
+/* ================= 選手登録 ================= */
+function placeLabel(g, st, team, idx) {
+  if (st.ejected[team][idx]) return '<span class="place-ejected">退場（U2回）</span>';
+  if (g.teams[team].onCourt.indexOf(idx) >= 0) return '<span class="place-court">コート内</span>';
+  return 'ベンチ';
+}
+function renderRoster() {
+  var g = game();
+  var st = state();
+  byId('rosterEditors').innerHTML = ['A', 'B'].map(function (t) {
+    var team = g.teams[t];
+    var rows = team.players.map(function (p, i) {
+      return '<tr><td class="no-cell"><input type="text" inputmode="numeric" ' +
+        'data-roster="' + t + ':' + i + ':no" value="' + esc(p.no) + '" aria-label="背番号"></td>' +
+        '<td><input type="text" data-roster="' + t + ':' + i + ':name" value="' + esc(p.name) + '" aria-label="名前"></td>' +
+        '<td class="place-cell">' + placeLabel(g, st, t, i) + '</td></tr>';
+    }).join('');
+    return '<div class="roster-team' + (t === 'B' ? ' team-b' : '') + '">' +
+      '<h3>チーム' + t + '</h3>' +
+      '<div class="roster-head">' +
+      '<label>チーム名<input type="text" data-team="' + t + ':name" value="' + esc(team.name) + '"></label>' +
+      '<label>ユニフォーム色<input type="text" data-team="' + t + ':color" value="' + esc(team.color) + '"></label>' +
+      '</div>' +
+      '<table class="roster-table"><tr><th>番号</th><th>名前</th><th>出場</th></tr>' + rows + '</table>' +
+      '</div>';
+  }).join('');
+}
+function wireRoster() {
+  byId('rosterEditors').addEventListener('input', function (e) {
+    var el = e.target;
+    if (el.dataset.roster) {
+      var parts = el.dataset.roster.split(':');
+      game().teams[parts[0]].players[Number(parts[1])][parts[2]] = el.value;
+      saveDb();
+    } else if (el.dataset.team) {
+      var p2 = el.dataset.team.split(':');
+      game().teams[p2[0]][p2[1]] = el.value;
+      saveDb();
+    }
+  });
+}
+
+/* ================= 記録 ================= */
+function playerPoints(st, team, idx) {
+  var pts = 0;
+  st.running.forEach(function (r) {
+    if (r.team === team && r.player === idx) pts += r.points;
+  });
+  return pts;
+}
+function renderRecord() {
+  var g = game();
+  var st = state();
+  var winnerText = '';
+  if (st.winner) {
+    var why = st.decidedBy === '21' ? '21点先取' :
+      st.decidedBy === 'ot' ? '延長で2点差' : '試合終了';
+    winnerText = '<div class="board-winner">🏆 ' + esc(L.teamLabel(g, st.winner)) +
+      ' の勝ち（' + why + '）</div>';
+  }
+  byId('scoreBoard').innerHTML =
+    '<div class="board-row">' +
+    '<div class="tname">' + esc(L.teamLabel(g, 'A')) + '</div>' +
+    '<div class="score">' + st.score.A + '</div><div class="dash">−</div>' +
+    '<div class="score b">' + st.score.B + '</div>' +
+    '<div class="tname r">' + esc(L.teamLabel(g, 'B')) + '</div></div>' +
+    '<div class="board-meta"><span>チームファウル <b>' + st.teamFouls.A + '</b></span>' +
+    '<span>' + (g.period === 'ot' ? '延長（先に2点差）' : '21点先取') + '</span>' +
+    '<span>チームファウル <b>' + st.teamFouls.B + '</b></span></div>' + winnerText;
+  byId('periodReg').classList.toggle('on', g.period === 'reg');
+  byId('periodOt').classList.toggle('on', g.period === 'ot');
+
+  var hint = byId('swapHint');
+  if (ui.swapPending) {
+    hint.style.display = '';
+    hint.textContent = '交代：' + L.teamLabel(g, ui.swapPending.team) + ' ' +
+      L.playerLabel(g, ui.swapPending.team, ui.swapPending.idx) +
+      ' と交代するコート内の選手をタップしてください（もう一度ベンチの選手をタップで取消）。';
+  } else {
+    hint.style.display = 'none';
+  }
+
+  byId('recordPanels').innerHTML = ['A', 'B'].map(function (t) {
+    var team = g.teams[t];
+    var title = 'チーム' + t + '：' + L.teamLabel(g, t) +
+      (team.color ? '（' + team.color + '）' : '');
+    var order = team.players.map(function (_, i) { return i; }).sort(function (a, b) {
+      var ca = team.onCourt.indexOf(a) >= 0 ? 0 : 1;
+      var cb = team.onCourt.indexOf(b) >= 0 ? 0 : 1;
+      return ca - cb || a - b;
+    });
+    var cards = order.map(function (i) {
+      var p = team.players[i];
+      var onCourt = team.onCourt.indexOf(i) >= 0;
+      var ejected = st.ejected[t][i];
+      var cls = 'player-card' + (onCourt ? ' court' : '') + (ejected ? ' ejected' : '') +
+        (ui.selected && ui.selected.team === t && ui.selected.idx === i ? ' selected' : '') +
+        (ui.swapPending && ui.swapPending.team === t && ui.swapPending.idx === i ? ' swap-pending' : '');
+      var place = ejected ? '退場（アンスポ2回）' : onCourt ? 'コート内' : 'ベンチ';
+      var u = st.unsports[t][i] ? '<span class="u-badge">U' + st.unsports[t][i] + '</span>' : '';
+      var pts = playerPoints(st, t, i);
+      return '<button type="button" class="' + cls + '" data-player="' + t + ':' + i + '">' +
+        '<span class="pno">' + esc(p.no || '−') + '</span>' +
+        '<span class="pname">' + esc(p.name || '（名前なし）') + '</span>' + u +
+        '<span class="place">' + place + '</span>' +
+        (pts ? '<span class="pts-badge">' + pts + '点</span>' : '') + '</button>';
+    }).join('');
+    var toUsed = st.timeoutUsed[t];
+    return '<div class="team-panel' + (t === 'B' ? ' team-b' : '') + '">' +
+      '<h3>' + esc(title) + '</h3>' +
+      '<button type="button" class="btn-timeout" data-timeout="' + t + '"' +
+      (toUsed ? ' disabled' : '') + '>' + (toUsed ? 'タイムアウト済み' : 'タイムアウト') + '</button>' +
+      cards + '</div>';
+  }).join('');
+
+  renderDock(st);
+  byId('btnUndo').disabled = !g.events.length;
+  drawSheetPreview();
+}
+
+function renderDock(st) {
+  var g = game();
+  var last = g.events[g.events.length - 1];
+  var lastHtml = '<div class="dock-last"><span class="last-text">直前の記録：' +
+    (last ? esc(L.eventLabel(g, last)) : 'なし') + '</span>' +
+    '<button type="button" class="btn-undo-last" id="btnUndoLast"' +
+    (last ? '' : ' disabled') + '>取り消す</button></div>';
+  var body;
+  if (st.winner) {
+    body = '<div class="dock-empty">勝敗が決まりました。間違えた記録は「取り消す」か「修正」タブで直せます。シートは「スコアシート」タブから保存できます。</div>';
+  } else if (ui.selected) {
+    var t = ui.selected.team;
+    var idx = ui.selected.idx;
+    body = '<div class="dock-selected"><span class="sel-team-' + t.toLowerCase() + '">' +
+      esc(L.teamLabel(g, t)) + '</span> ' + esc(L.playerLabel(g, t, idx)) + '</div>' +
+      '<div class="dock-actions">' +
+      '<button type="button" class="act-score" data-record="score1">1点</button>' +
+      '<button type="button" class="act-score" data-record="score2">2点</button>' +
+      '<button type="button" class="act-ft" data-record="ft">フリースロー<br>1点</button>' +
+      '<button type="button" class="act-foul" data-record="foul">ファウル</button>' +
+      '<button type="button" class="act-unsports" data-record="unsports">アンスポーツ<br>マンライク</button>' +
+      '</div>';
+  } else {
+    body = '<div class="dock-empty">コート内の選手をタップすると、得点・ファウルのボタンが出ます。交代はベンチの選手をタップしてください。</div>';
+  }
+  byId('recordDock').innerHTML = lastHtml + body;
+  var undoBtn = byId('btnUndoLast');
+  if (undoBtn) undoBtn.addEventListener('click', undoLast);
+}
+
+function addEvent(ev) {
+  ev.id = 'e' + Date.now() + '-' + Math.floor(Math.random() * 100000);
+  game().events.push(ev);
+  saveDb();
+  renderRecord();
+}
+function undoLast() {
+  if (!game().events.length) return;
+  var removed = game().events.pop();
+  saveDb();
+  renderRecord();
+  if (ui.tab === 'fix') renderFix();
+  toast('取り消しました：' + L.eventLabel(game(), removed));
+}
+
+function onPlayerTap(team, idx) {
+  var g = game();
+  var st = state();
+  var onCourt = g.teams[team].onCourt.indexOf(idx) >= 0;
+  if (st.ejected[team][idx]) {
+    toast(L.playerLabel(g, team, idx) + ' はアンスポーツマンライク2回で退場しています');
+    return;
+  }
+  /* 交代待ち中：同じチームのコート内選手タップで入れ替え */
+  if (ui.swapPending && ui.swapPending.team === team) {
+    if (ui.swapPending.idx === idx) { ui.swapPending = null; renderRecord(); return; }
+    if (onCourt) {
+      var court = g.teams[team].onCourt;
+      court[court.indexOf(idx)] = ui.swapPending.idx;
+      ui.selected = { team: team, idx: ui.swapPending.idx };
+      ui.swapPending = null;
+      saveDb();
+      renderRecord();
+      toast('交代しました');
+      return;
+    }
+  }
+  if (onCourt) {
+    ui.selected = { team: team, idx: idx };
+    ui.swapPending = null;
+    renderRecord();
+    return;
+  }
+  /* ベンチ：コート内が3人未満（退場直後など）ならそのまま入る */
+  if (g.teams[team].onCourt.length < L.ON_COURT) {
+    g.teams[team].onCourt.push(idx);
+    ui.selected = { team: team, idx: idx };
+    ui.swapPending = null;
+    saveDb();
+    renderRecord();
+    toast('コートに入りました');
+    return;
+  }
+  ui.swapPending = { team: team, idx: idx };
+  ui.selected = null;
+  renderRecord();
+}
+
+function onRecordAction(action) {
+  if (!ui.selected) return;
+  var g = game();
+  var st = state();
+  if (!L.canRecord(g, st)) {
+    toast('勝敗が決まっているため記録できません。修正タブで直してください');
+    return;
+  }
+  var t = ui.selected.team;
+  var idx = ui.selected.idx;
+  if (g.teams[t].onCourt.indexOf(idx) < 0) {
+    toast('コート内の選手だけ記録できます');
+    return;
+  }
+  var base = { team: t, player: idx, period: g.period, points: 1, kind: 'field' };
+  if (action === 'score1') addEvent(Object.assign({}, base, { type: 'score' }));
+  else if (action === 'score2') addEvent(Object.assign({}, base, { type: 'score', points: 2 }));
+  else if (action === 'ft') addEvent(Object.assign({}, base, { type: 'score', kind: 'ft' }));
+  else if (action === 'foul') addEvent(Object.assign({}, base, { type: 'foul' }));
+  else if (action === 'unsports') {
+    addEvent(Object.assign({}, base, { type: 'unsports' }));
+    var st2 = state();
+    if (st2.ejected[t][idx]) {
+      /* 退場した選手はコートから外す（交代で補充する） */
+      var court = g.teams[t].onCourt;
+      court.splice(court.indexOf(idx), 1);
+      if (ui.selected && ui.selected.team === t && ui.selected.idx === idx) ui.selected = null;
+      saveDb();
+      renderRecord();
+      toast(L.playerLabel(g, t, idx) + ' はアンスポーツマンライク2回で退場です。ベンチの選手をタップして交代してください');
+    }
+  }
+}
+
+function wireRecord() {
+  byId('recordPanels').addEventListener('click', function (e) {
+    var toBtn = e.target.closest('button[data-timeout]');
+    if (toBtn && !toBtn.disabled) {
+      var t = toBtn.dataset.timeout;
+      var st = state();
+      if (!L.canRecord(game(), st)) { toast('勝敗が決まっているため記録できません'); return; }
+      if (st.timeoutUsed[t]) { toast('タイムアウトは各チーム1回までです'); return; }
+      addEvent({ type: 'timeout', team: t, player: null, points: 1, kind: 'field', period: game().period });
+      toast(L.teamLabel(game(), t) + ' タイムアウト');
+      return;
+    }
+    var pBtn = e.target.closest('button[data-player]');
+    if (pBtn) {
+      var parts = pBtn.dataset.player.split(':');
+      onPlayerTap(parts[0], Number(parts[1]));
+    }
+  });
+  byId('recordDock').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-record]');
+    if (b) onRecordAction(b.dataset.record);
+  });
+  byId('periodReg').addEventListener('click', function () { setPeriod('reg'); });
+  byId('periodOt').addEventListener('click', function () { setPeriod('ot'); });
+  byId('btnUndo').addEventListener('click', undoLast);
+}
+function setPeriod(period) {
+  var g = game();
+  if (g.period === period) return;
+  var st = state();
+  if (period === 'ot' && st.score.A !== st.score.B && !st.winner) {
+    if (!window.confirm('同点ではありません（' + st.score.A + ' - ' + st.score.B + '）。\n延長に切り替えますか？')) return;
+  }
+  g.period = period;
+  saveDb();
+  renderRecord();
+}
+
+/* ================= 修正 ================= */
+var EVENT_TYPE_OPTIONS = [
+  ['score1', '1点'], ['score2', '2点'], ['ft', 'フリースロー1点'],
+  ['foul', 'ファウル'], ['unsports', 'アンスポーツマンライク'], ['timeout', 'タイムアウト']
+];
+function eventTypeKey(e) {
+  if (e.type === 'score') return e.kind === 'ft' ? 'ft' : (e.points === 2 ? 'score2' : 'score1');
+  return e.type;
+}
+function applyEventType(e, key) {
+  if (key === 'score1') { e.type = 'score'; e.points = 1; e.kind = 'field'; }
+  else if (key === 'score2') { e.type = 'score'; e.points = 2; e.kind = 'field'; }
+  else if (key === 'ft') { e.type = 'score'; e.points = 1; e.kind = 'ft'; }
+  else if (key === 'timeout') { e.type = 'timeout'; e.player = null; }
+  else { e.type = key; }
+}
+function renderFix() {
+  var g = game();
+  var el = byId('fixList');
+  if (!g.events.length) {
+    el.innerHTML = '<p class="empty-note">記録はまだありません。「記録」タブで入力してください。</p>';
+    return;
+  }
+  var runningScore = { A: 0, B: 0 };
+  var html = g.events.map(function (e, i) {
+    if (e.type === 'score') runningScore[e.team] += e.points;
+    var scoreText = runningScore.A + ' - ' + runningScore.B;
+    var row = '<button type="button" class="fix-row' +
+      (ui.editingEventId === e.id ? ' editing' : '') + '" data-fix-row="' + e.id + '">' +
+      '<span class="fix-no">' + (i + 1) + '</span>' +
+      '<span class="fix-label">' + esc(L.eventLabel(g, e)) + '</span>' +
+      '<span class="fix-score">' + scoreText + '</span></button>';
+    if (ui.editingEventId === e.id) row += fixEditorHtml(g, e);
+    return row;
+  }).join('');
+  el.innerHTML = html;
+}
+function fixEditorHtml(g, e) {
+  var typeOpts = EVENT_TYPE_OPTIONS.map(function (o) {
+    return '<option value="' + o[0] + '"' + (eventTypeKey(e) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+  }).join('');
+  var playerOpts = '';
+  ['A', 'B'].forEach(function (t) {
+    g.teams[t].players.forEach(function (p, i) {
+      var val = t + ':' + i;
+      playerOpts += '<option value="' + val + '"' +
+        (e.team === t && e.player === i ? ' selected' : '') + '>' +
+        esc(L.teamLabel(g, t) + ' ' + L.playerLabel(g, t, i)) + '</option>';
+    });
+  });
+  return '<div class="fix-editor" data-fix-editor="' + e.id + '">' +
+    '<div class="form-grid">' +
+    '<label>種別<select data-fix-field="type">' + typeOpts + '</select></label>' +
+    '<label>選手<select data-fix-field="player">' + playerOpts + '</select></label>' +
+    '<label>時間<select data-fix-field="period">' +
+    '<option value="reg"' + (e.period === 'reg' ? ' selected' : '') + '>通常</option>' +
+    '<option value="ot"' + (e.period === 'ot' ? ' selected' : '') + '>延長</option>' +
+    '</select></label></div>' +
+    '<button type="button" class="btn-primary btn-small" data-fix-save="' + e.id + '">この内容で修正</button> ' +
+    '<button type="button" class="btn-line btn-small btn-danger-line" data-fix-delete="' + e.id + '">この記録を削除</button> ' +
+    '<button type="button" class="btn-line btn-small" data-fix-cancel="1">閉じる</button>' +
+    '</div>';
+}
+function wireFix() {
+  byId('fixList').addEventListener('click', function (e) {
+    var row = e.target.closest('button[data-fix-row]');
+    if (row) {
+      ui.editingEventId = ui.editingEventId === row.dataset.fixRow ? null : row.dataset.fixRow;
+      renderFix();
+      return;
+    }
+    var save = e.target.closest('button[data-fix-save]');
+    if (save) {
+      var editor = save.closest('[data-fix-editor]');
+      var ev = game().events.filter(function (x) { return x.id === save.dataset.fixSave; })[0];
+      if (!ev || !editor) return;
+      var typeKey = editor.querySelector('[data-fix-field="type"]').value;
+      var playerVal = editor.querySelector('[data-fix-field="player"]').value.split(':');
+      ev.period = editor.querySelector('[data-fix-field="period"]').value;
+      applyEventType(ev, typeKey);
+      if (ev.type !== 'timeout') {
+        ev.team = playerVal[0];
+        ev.player = Number(playerVal[1]);
+      } else {
+        ev.team = playerVal[0];
+      }
+      ui.editingEventId = null;
+      saveDb();
+      renderFix();
+      renderRecord();
+      toast('修正しました');
+      return;
+    }
+    var del = e.target.closest('button[data-fix-delete]');
+    if (del) {
+      if (!window.confirm('この記録を削除しますか？')) return;
+      game().events = game().events.filter(function (x) { return x.id !== del.dataset.fixDelete; });
+      ui.editingEventId = null;
+      saveDb();
+      renderFix();
+      renderRecord();
+      toast('削除しました');
+      return;
+    }
+    if (e.target.closest('button[data-fix-cancel]')) {
+      ui.editingEventId = null;
+      renderFix();
+    }
+  });
+}
+
+/* ================= スコアシート描画 =================
+ * 様式は ~/workspace/3x3-scoresheet/scoresheet.html の mm 座標そのまま。
+ * canvas は 2100x2970（10px = 1mm）。記入は青ペン色で重ねる。 */
+var SHEET = {
+  W: 210, H: 297,
+  headerBox: { x: 4.8, y: 19, w: 202.3, h: 27 },
+  leftBox: { x: 4.8, y: 48, w: 99.7, h: 239 },
+  rightBox: { x: 107.4, y: 48, w: 99.7, h: 239 }
+};
+var PEN = '#123a8f';
+var sheetMarks = []; // テスト・確認用に記入位置（mm）を残す
+
+function drawSheet() {
+  var canvas = byId('sheetCanvas');
+  if (!canvas) return;
+  drawSheetInto(canvas);
+}
+function drawSheetPreview() {
+  var preview = byId('sheetPreview');
+  if (!preview || window.innerWidth < 820) return;
+  /* タブレット並列表示用。全面再描画はせず、シートcanvasから複写する */
+  var canvas = byId('sheetCanvas');
+  drawSheetInto(canvas);
+  var ctx = preview.getContext('2d');
+  ctx.drawImage(canvas, 0, 0, preview.width, preview.height);
+}
+
+function drawSheetInto(canvas) {
+  var g = game();
+  var st = state();
+  sheetMarks = [];
+  var ctx = canvas.getContext('2d');
+  var S = canvas.width / SHEET.W; // px per mm
+  ctx.setTransform(S, 0, 0, S, 0, 0);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, SHEET.W, SHEET.H);
+  ctx.fillStyle = '#000';
+  ctx.strokeStyle = '#000';
+  ctx.textBaseline = 'alphabetic';
+
+  function line(x1, y1, x2, y2, w) {
+    ctx.lineWidth = w || 0.25;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  function rect(x, y, w, h, lw) {
+    ctx.lineWidth = lw || 0.25;
+    ctx.strokeRect(x, y, w, h);
+  }
+  function text(str, x, y, size, bold, align, font) {
+    ctx.font = (bold ? '700 ' : '') + size + 'px ' + (font || '"Liberation Serif","Times New Roman",serif');
+    ctx.textAlign = align || 'left';
+    ctx.fillText(str, x, y);
+  }
+  function penText(str, x, y, size, align, maxW) {
+    if (!str) return;
+    ctx.save();
+    ctx.fillStyle = PEN;
+    var s = size;
+    ctx.font = '700 ' + s + 'px "Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif';
+    if (maxW) {
+      while (ctx.measureText(str).width > maxW && s > 1.8) {
+        s -= 0.2;
+        ctx.font = '700 ' + s + 'px "Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif';
+      }
+    }
+    ctx.textAlign = align || 'left';
+    ctx.fillText(str, x, y);
+    ctx.restore();
+  }
+  function penSlash(x, y, w, h) {
+    ctx.save();
+    ctx.strokeStyle = PEN;
+    line(x + 0.7, y + h - 0.7, x + w - 0.7, y + 0.7, 0.45);
+    ctx.restore();
+  }
+  function penX(x, y, w, h) {
+    ctx.save();
+    ctx.strokeStyle = PEN;
+    line(x + 1, y + 1, x + w - 1, y + h - 1, 0.45);
+    line(x + 1, y + h - 1, x + w - 1, y + 1, 0.45);
+    ctx.restore();
+  }
+
+  /* タイトルと Team A/B */
+  text('3X3 SCORESHEET', 105, 10.6, 4.9, true, 'center');
+  text('Team A', 5.0, 17.6, 3.5, true);
+  line(20.3, 18.1, 100.3, 18.1);
+  penText(g.teams.A.name, 21.3, 17.7, 4.2, 'left', 77);
+  text('Team B', 106.0, 17.6, 3.5, true);
+  line(126.2, 18.1, 206.1, 18.1);
+  penText(g.teams.B.name, 127.2, 17.7, 4.2, 'left', 77);
+
+  /* ヘッダーボックス */
+  var hb = SHEET.headerBox;
+  rect(hb.x, hb.y, hb.w, hb.h, 0.5);
+  var fields = [
+    ['Competition', 7.1, 27.8, 40.5, 0, g.info.tournament],
+    ['Date', 43.5, 60.3, 74.3, 0, g.info.date],
+    ['Referees', 79.0, null, null, 0, ''],
+    ['#1', 96.5, 106.1, 204.9, 0, g.info.referee1],
+    ['Category', 7.1, 27.8, 40.5, 1, g.info.category],
+    ['Time', 43.5, 60.3, 74.3, 1, g.info.time],
+    ['#2', 96.5, 106.1, 204.9, 1, g.info.referee2],
+    ['Game No.', 7.1, 27.8, 40.5, 2, g.info.gameNo],
+    ['Court', 43.5, 60.3, 74.3, 2, g.info.court],
+    ['Supervisor', 79.0, 101.1, 204.9, 2, g.info.supervisor]
+  ];
+  fields.forEach(function (f) {
+    var y = hb.y + 2.6 + f[4] * 8;
+    text(f[0], f[1], y + 3.4, 3.5, true);
+    if (f[2]) {
+      line(f[2], y + 3.7, f[3], y + 3.7);
+      penText(f[5], f[2] + 0.8, y + 3.4, 3.8, 'left', f[3] - f[2] - 1.6);
+    }
+  });
+
+  /* 左ボックス：Team A / Team B / 役員 */
+  var lb = SHEET.leftBox;
+  rect(lb.x, lb.y, lb.w, lb.h, 0.5);
+  line(lb.x, lb.y + 96, lb.x + lb.w, lb.y + 96, 0.5);
+  line(lb.x, lb.y + 192, lb.x + lb.w, lb.y + 192, 0.5);
+
+  function teamSection(teamKey, top) {
+    var ox = lb.x, oy = lb.y + top;
+    var team = g.teams[teamKey];
+    text('Team ' + teamKey, ox + 2.3, oy + 6.2, 3.9, true);
+    line(ox + 19.1, oy + 6.9, ox + 97.3, oy + 6.9);
+    penText(team.name, ox + 20.1, oy + 6.5, 4.2, 'left', 76);
+    text('Time out', ox + 8.5, oy + 12.7, 3.3);
+    rect(ox + 11.1, oy + 13.5, 8, 5.6);
+    if (st.timeoutUsed[teamKey]) {
+      penX(ox + 11.1, oy + 13.5, 8, 5.6);
+      sheetMarks.push({ kind: 'timeout', team: teamKey, x: ox + 15.1, y: oy + 16.3 });
+    }
+    text('1st possession', ox + 4.5, oy + 25.6, 3.3);
+    rect(ox + 11.1, oy + 26.4, 8, 5.6);
+    if (g.firstPossession === teamKey) {
+      penX(ox + 11.1, oy + 26.4, 8, 5.6);
+      sheetMarks.push({ kind: 'firstPossession', team: teamKey, x: ox + 15.1, y: oy + 29.2 });
+    }
+    text('Team fouls', ox + 52, oy + 12.7, 3.3);
+    var foulBoxes = [];
+    var i;
+    for (i = 0; i < 6; i++) foulBoxes.push({ n: i + 1, x: ox + 36.7 + i * 8.76, y: oy + 13.5 });
+    for (i = 0; i < 3; i++) foulBoxes.push({ n: 7 + i, x: ox + 49.84 + i * 8.76, y: oy + 20.6 });
+    foulBoxes.push({ n: '10+', x: ox + 58.6, y: oy + 27.8 });
+    var marks = L.foulBoxMarks(st.teamFouls[teamKey]);
+    foulBoxes.forEach(function (b) {
+      rect(b.x, b.y, 8, 5.6);
+      text(String(b.n), b.x + 4, b.y + 4.2, 3.3, false, 'center');
+      if (marks.indexOf(b.n) >= 0) {
+        penSlash(b.x, b.y, 8, 5.6);
+        sheetMarks.push({ kind: 'teamFoul', team: teamKey, box: b.n, x: b.x + 4, y: b.y + 2.8 });
+      }
+    });
+    /* 選手表 */
+    var tx = ox + 2.3, ty = oy + 39.5, tw = 95;
+    var colNo = 60.4, colUns = 68.1; // 左端からの累積
+    rect(tx, ty, tw, 9 + 8.6 * 5);
+    line(tx, ty + 9, tx + tw, ty + 9);
+    line(tx + colNo, ty, tx + colNo, ty + 9 + 8.6 * 5);
+    line(tx + colUns, ty, tx + colUns, ty + 9 + 8.6 * 5);
+    line(tx + colUns + 13.45, ty + 4.5, tx + colUns + 13.45, ty + 9 + 8.6 * 5);
+    line(tx + colUns, ty + 4.5, tx + tw, ty + 4.5);
+    for (i = 1; i < 5; i++) line(tx, ty + 9 + 8.6 * i, tx + tw, ty + 9 + 8.6 * i);
+    text('Players', tx + 1.2, ty + 6.2, 3.3, true);
+    text('No.', tx + colNo + 3.85, ty + 6.2, 3.3, true, 'center');
+    text('Unsportsmanlike', tx + colUns + 13.45, ty + 3.6, 3.1, true, 'center');
+    text('1', tx + colUns + 6.7, ty + 8.1, 3.5, true, 'center');
+    text('2', tx + colUns + 20.2, ty + 8.1, 3.5, true, 'center');
+    team.players.forEach(function (p, idx) {
+      var ry = ty + 9 + 8.6 * idx;
+      penText(p.name, tx + 1.5, ry + 6.0, 4.0, 'left', colNo - 3);
+      penText(p.no, tx + colNo + 3.85, ry + 6.0, 4.0, 'center', 7);
+      var u = st.unsports[teamKey][idx];
+      for (var k = 0; k < Math.min(u, 2); k++) {
+        var ux = tx + colUns + 6.7 + k * 13.45;
+        penText('U', ux, ry + 6.2, 4.4, 'center');
+        sheetMarks.push({ kind: 'unsports', team: teamKey, player: idx, nth: k + 1, x: ux, y: ry + 4.3 });
+      }
+    });
+  }
+  teamSection('A', 0);
+  teamSection('B', 96);
+
+  var officials = [
+    ['Scorer', g.info.scorer], ['Timer', g.info.timer], ['Shot Clock', g.info.shotClock]
+  ];
+  officials.forEach(function (o, i) {
+    var y = lb.y + 198 + i * 10.5;
+    text(o[0], lb.x + 2.3, y + 3.6, 3.5, true);
+    if (i === 2) text('Operator', lb.x + 2.3, y + 7.4, 3.5, true);
+    line(lb.x + 29.1, lb.y + 203 + i * 10.5, lb.x + 97.3, lb.y + 203 + i * 10.5);
+    penText(o[1], lb.x + 30.1, lb.y + 202.6 + i * 10.5, 3.9, 'left', 66);
+  });
+
+  /* 右ボックス：ランニングスコア */
+  var rb = SHEET.rightBox;
+  rect(rb.x, rb.y, rb.w, rb.h, 0.5);
+  text('Running score', rb.x + rb.w / 2, rb.y + 7.6, 3.9, true, 'center');
+  var runCols = [11, 11.4, 11.3, 11.8];
+  function runGrid(left, start) {
+    var x = rb.x + left, y = rb.y + 10;
+    rect(x, y, 45.5, 7 + 8.2 * 12);
+    line(x, y + 7, x + 45.5, y + 7);
+    var cx = x;
+    runCols.slice(0, 3).forEach(function (w) { cx += w; line(cx, y, cx, y + 7 + 8.2 * 12); });
+    for (var i = 1; i < 12; i++) line(x, y + 7 + 8.2 * i, x + 45.5, y + 7 + 8.2 * i);
+    text('A', x + 11.2, y + 5.2, 3.5, true, 'center');
+    text('B', x + 33.9, y + 5.2, 3.5, true, 'center');
+    for (var r = 0; r < 12; r++) {
+      var n = start + r;
+      if (n > 23) continue;
+      var cy = y + 7 + 8.2 * r + 5.9;
+      text(String(n), x + 16.7, cy, 3.7, false, 'center');
+      text(String(n), x + 28.05, cy, 3.7, false, 'center');
+    }
+    return { x: x, y: y };
+  }
+  var grid1 = runGrid(2.4, 1);
+  var grid2 = runGrid(51.8, 13);
+  function runningCell(team, total) {
+    var grid = total <= 12 ? grid1 : grid2;
+    var row = total <= 12 ? total - 1 : total - 13;
+    if (row < 0 || row > 11) return null;
+    var cy = grid.y + 7 + 8.2 * row + 4.1;
+    if (team === 'A') {
+      return { numX: grid.x + 16.7, playerX: grid.x + 5.5, y: cy, cellX: grid.x + 11, cellW: 11.4, rowY: grid.y + 7 + 8.2 * row };
+    }
+    return { numX: grid.x + 28.05, playerX: grid.x + 39.6, y: cy, cellX: grid.x + 22.4, cellW: 11.3, rowY: grid.y + 7 + 8.2 * row };
+  }
+  st.running.forEach(function (r) {
+    r.crossed.forEach(function (total) {
+      var cell = runningCell(r.team, total);
+      if (!cell) return;
+      ctx.save();
+      ctx.strokeStyle = PEN;
+      ctx.fillStyle = PEN;
+      if (r.kind === 'ft') {
+        /* フリースロー：斜線＋黒丸 */
+        line(cell.cellX + 1, cell.rowY + 7.2, cell.cellX + cell.cellW - 1, cell.rowY + 1, 0.45);
+        ctx.beginPath();
+        ctx.arc(cell.numX + 3.4, cell.y - 2.4, 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (r.points === 2) {
+        /* 2点：数字を丸で囲む */
+        ctx.lineWidth = 0.45;
+        ctx.beginPath();
+        ctx.ellipse(cell.numX, cell.y, 4.4, 3.4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        /* 1点：斜線 */
+        line(cell.cellX + 1, cell.rowY + 7.2, cell.cellX + cell.cellW - 1, cell.rowY + 1, 0.45);
+      }
+      ctx.restore();
+      sheetMarks.push({
+        kind: 'running', team: r.team, total: total,
+        style: r.kind === 'ft' ? 'ft' : (r.points === 2 ? 'circle' : 'slash'),
+        x: cell.numX, y: cell.y
+      });
+    });
+    var lastCell = runningCell(r.team, r.total);
+    if (lastCell && r.player !== null && r.player !== undefined) {
+      var no = g.teams[r.team].players[r.player].no;
+      penText(no || String(r.player + 1), lastCell.playerX, lastCell.y + 1.8, 4.0, 'center', 10);
+      sheetMarks.push({
+        kind: 'runningPlayer', team: r.team, total: r.total,
+        player: r.player, x: lastCell.playerX, y: lastCell.y
+      });
+    }
+  });
+
+  /* 最終スコア・勝者・署名欄 */
+  function scoreLine(label, top, aVal, bVal) {
+    text(label, rb.x + 2.5, rb.y + top + 3.6, 3.5);
+    text('A', rb.x + 57.4, rb.y + top + 3.6, 3.5, true);
+    line(rb.x + 62.6, rb.y + top + 3.6, rb.x + 76.3, rb.y + top + 3.6);
+    text('B', rb.x + 78.6, rb.y + top + 3.6, 3.5, true);
+    line(rb.x + 83.6, rb.y + top + 3.6, rb.x + 97.3, rb.y + top + 3.6);
+    if (aVal !== null) penText(String(aVal), rb.x + 69.4, rb.y + top + 3.3, 4.4, 'center');
+    if (bVal !== null) penText(String(bVal), rb.x + 90.4, rb.y + top + 3.3, 4.4, 'center');
+  }
+  var hasOt = st.otScore.A + st.otScore.B > 0 || g.period === 'ot';
+  var showFinal = g.finished || !!st.winner || g.events.length > 0;
+  scoreLine('Score  (after regular time)', 119,
+    showFinal ? st.regScore.A : null, showFinal ? st.regScore.B : null);
+  scoreLine('Score  (after overtime)', 124.5,
+    hasOt && showFinal ? st.score.A : null, hasOt && showFinal ? st.score.B : null);
+  if (showFinal) {
+    sheetMarks.push({ kind: 'regScore', a: st.regScore.A, b: st.regScore.B, x: rb.x + 69.4, y: rb.y + 122.5 });
+    if (hasOt) sheetMarks.push({ kind: 'otScore', a: st.score.A, b: st.score.B, x: rb.x + 69.4, y: rb.y + 128 });
+  }
+  line(rb.x, rb.y + 130, rb.x + rb.w, rb.y + 130, 0.5);
+  text('Name of the winning team', rb.x + 2.5, rb.y + 137.2, 3.5, true);
+  line(rb.x + 2.5, rb.y + 143.5, rb.x + 97.3, rb.y + 143.5);
+  if (st.winner) {
+    penText(L.teamLabel(g, st.winner), rb.x + 3.5, rb.y + 142.8, 4.6, 'left', 92);
+    sheetMarks.push({ kind: 'winner', team: st.winner, x: rb.x + 3.5, y: rb.y + 142.8 });
+  }
+  line(rb.x, rb.y + 146.5, rb.x + rb.w, rb.y + 146.5, 0.5);
+  text("Referee's Signature", rb.x + 2.5, rb.y + 153.7, 3.5, true);
+  line(rb.x + 2.5, rb.y + 160, rb.x + 97.3, rb.y + 160);
+  line(rb.x, rb.y + 163, rb.x + rb.w, rb.y + 163, 0.5);
+  text("Sports Supervisor's Signature", rb.x + 2.5, rb.y + 170.2, 3.5, true);
+  line(rb.x + 2.5, rb.y + 176.5, rb.x + 97.3, rb.y + 176.5);
+  line(rb.x, rb.y + 179.5, rb.x + rb.w, rb.y + 179.5, 0.5);
+  text('Game protest requested:', rb.x + 2.5, rb.y + 187.6, 3.5);
+  rect(rb.x + 72, rb.y + 182.5, 8.3, 5.9);
+  if (g.info.protest) {
+    penX(rb.x + 72, rb.y + 182.5, 8.3, 5.9);
+    sheetMarks.push({ kind: 'protest', x: rb.x + 76.1, y: rb.y + 185.4 });
+  }
+  text('Yes', rb.x + 84, rb.y + 187.6, 3.5);
+  text("Team's Name:", rb.x + 2.5, rb.y + 195.1, 3.5);
+  line(rb.x + 27.2, rb.y + 195, rb.x + 97.3, rb.y + 195);
+  penText(g.info.protestTeam, rb.x + 28.2, rb.y + 194.7, 3.9, 'left', 68);
+  line(rb.x, rb.y + 198, rb.x + rb.w, rb.y + 198, 0.5);
+  text("(Player's signature)", rb.x + rb.w / 2, rb.y + 206.2, 3.5, false, 'center');
+
+  window.__lastSheetMarks = sheetMarks;
+}
+
+/* ================= 保存・共有（既存スコアシートと同じブリッジ方式） ================= */
+var pendingSaveDone = null;
+window.onSaveResult = function (ok, reason) {
+  window.__lastSaveResult = { ok: !!ok, reason: reason || '' };
+  var done = pendingSaveDone;
+  pendingSaveDone = null;
+  if (done) done();
+};
+function blobToBase64(blob, cb) {
+  if (!blob || !blob.size) { cb(null, '保存するデータが空でした'); return; }
+  var reader = new FileReader();
+  reader.onload = function () {
+    var str = String(reader.result || '');
+    var i = str.indexOf(',');
+    var b64 = i >= 0 ? str.slice(i + 1) : '';
+    if (b64) cb(b64); else cb(null, '保存するデータの読み取りに失敗しました');
+  };
+  reader.onerror = function () { cb(null, '保存するデータの読み取りに失敗しました'); };
+  try { reader.readAsDataURL(blob); }
+  catch (e) { cb(null, '保存するデータの読み取りに失敗しました'); }
+}
+function saveBlobAsFile(blob, fileName, mimeType, onError, onDone) {
+  var hasDone = !!onDone;
+  onDone = onDone || function () {};
+  function fail(reason) {
+    if (pendingSaveDone === onDone) pendingSaveDone = null;
+    if (onError) onError(reason);
+    onDone();
+  }
+  if (!blob || !blob.size) { fail('保存するデータが空でした'); return; }
+  if (bridgeHas(window.AndroidSave, 'saveFile')) {
+    if (hasDone) pendingSaveDone = onDone;
+    blobToBase64(blob, function (b64, reason) {
+      if (!b64) { fail(reason || '保存するデータの読み取りに失敗しました'); return; }
+      try { window.AndroidSave.saveFile(b64, fileName, mimeType); }
+      catch (e) { fail('保存の画面を開けませんでした'); }
+    });
+    return;
+  }
+  try {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    if (a.parentNode) a.parentNode.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    onDone();
+  } catch (e) {
+    fail('ダウンロードを開始できませんでした');
+  }
+}
+function shareBlobAsFile(blob, fileName, mimeType, onDone) {
+  onDone = onDone || function () {};
+  if (!blob || !blob.size) { alert('共有の準備に失敗しました（共有するデータが空でした）。'); onDone(); return; }
+  if (bridgeHas(window.AndroidShare, 'shareFile')) {
+    blobToBase64(blob, function (b64, reason) {
+      if (!b64) {
+        alert('共有の準備に失敗しました（' + (reason || '理由不明') + '）。');
+        onDone();
+        return;
+      }
+      try { window.AndroidShare.shareFile(b64, fileName, mimeType); }
+      catch (e) { alert('共有の画面を開けませんでした。'); }
+      onDone();
+    });
+    return;
+  }
+  if (navigator.share && typeof File === 'function') {
+    var f = new File([blob], fileName, { type: mimeType });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) {
+      navigator.share({ files: [f] }).then(onDone, onDone);
+      return;
+    }
+  }
+  alert('この環境では共有できません。保存してから送ってください。');
+  onDone();
+}
+function sanitizeFileName(name) {
+  return String(name).replace(/[\\\/:*?"<>|]/g, '').replace(/[\u0000-\u001f]/g, '').trim();
+}
+function sheetFileName(ext) {
+  var now = new Date();
+  var g = game();
+  var date = (g.info.date || '').replace(/\//g, '-') ||
+    (now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()));
+  function part(v, maxLen) {
+    var t = sanitizeFileName(String(v || '')).replace(/\s+/g, '');
+    return t.length > maxLen ? t.slice(0, maxLen) : t;
+  }
+  var vs = (g.teams.A.name || g.teams.B.name)
+    ? ((part(g.teams.A.name, 20) || 'チームA') + '対' + (part(g.teams.B.name, 20) || 'チームB')) : '';
+  var time = pad2(now.getHours()) + pad2(now.getMinutes()) + pad2(now.getSeconds());
+  var parts = [date, part(g.info.tournament, 30), vs, '3x3スコアシート', time]
+    .filter(function (x) { return !!x; });
+  return sanitizeFileName(parts.join('_')) + '.' + ext;
+}
+function canvasBlob(canvas, type, quality, cb, onFail) {
+  function fromDataUrl() {
+    try {
+      var url = canvas.toDataURL(type, quality);
+      var b64 = url.slice(url.indexOf(',') + 1);
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (!bytes.length) throw new Error('empty');
+      cb(new Blob([bytes], { type: type }));
+    } catch (e) { onFail(); }
+  }
+  if (typeof canvas.toBlob === 'function') {
+    try {
+      canvas.toBlob(function (blob) {
+        if (blob && blob.size) cb(blob); else fromDataUrl();
+      }, type, quality);
+    } catch (e) { fromDataUrl(); }
+  } else {
+    fromDataUrl();
+  }
+}
+function withSheetPngBlob(cb, onFail) {
+  drawSheet();
+  var canvas = byId('sheetCanvas');
+  canvasBlob(canvas, 'image/png', undefined, cb, function () {
+    alert('画像の作成に失敗しました（シート画像を取り出せませんでした）。');
+    onFail();
+  });
+}
+/* JPEGバイト列からA4 1ページのPDFを組み立てる（外部ライブラリなし・既存方式） */
+function buildSheetPdf(jpegBytes, imgW, imgH) {
+  var PAGE_W = 595.28, PAGE_H = 841.89;
+  var enc = new TextEncoder();
+  var parts = [], offsets = [], pos = 0;
+  function pushStr(s) { var b = enc.encode(s); parts.push(b); pos += b.length; }
+  function pushBytes(b) { parts.push(b); pos += b.length; }
+  function beginObj(n) { offsets[n] = pos; pushStr(n + ' 0 obj\n'); }
+  pushStr('%PDF-1.4\n');
+  beginObj(1);
+  pushStr('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  beginObj(2);
+  pushStr('<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+  beginObj(3);
+  pushStr('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PAGE_W + ' ' + PAGE_H + '] ' +
+    '/Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>\nendobj\n');
+  var content = 'q\n' + PAGE_W + ' 0 0 ' + PAGE_H + ' 0 0 cm\n/Im0 Do\nQ\n';
+  beginObj(4);
+  pushStr('<< /Length ' + enc.encode(content).length + ' >>\nstream\n');
+  pushStr(content);
+  pushStr('endstream\nendobj\n');
+  beginObj(5);
+  pushStr('<< /Type /XObject /Subtype /Image /Width ' + imgW + ' /Height ' + imgH +
+    ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' +
+    jpegBytes.length + ' >>\nstream\n');
+  pushBytes(jpegBytes);
+  pushStr('\nendstream\nendobj\n');
+  var xrefPos = pos, size = 6;
+  var xref = 'xref\n0 ' + size + '\n0000000000 65535 f \n';
+  for (var i = 1; i < size; i++) {
+    var off = String(offsets[i]);
+    while (off.length < 10) off = '0' + off;
+    xref += off + ' 00000 n \n';
+  }
+  pushStr(xref);
+  pushStr('trailer\n<< /Size ' + size + ' /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF\n');
+  var total = 0;
+  parts.forEach(function (p) { total += p.length; });
+  var out = new Uint8Array(total), p0 = 0;
+  parts.forEach(function (p) { out.set(p, p0); p0 += p.length; });
+  return out;
+}
+function withSheetPdfBlob(cb, onFail) {
+  drawSheet();
+  var canvas = byId('sheetCanvas');
+  canvasBlob(canvas, 'image/jpeg', 0.92, function (blob) {
+    blob.arrayBuffer().then(function (buf) {
+      var pdf = buildSheetPdf(new Uint8Array(buf), canvas.width, canvas.height);
+      cb(new Blob([pdf], { type: 'application/pdf' }));
+    }, function () {
+      alert('PDFの作成に失敗しました。');
+      onFail();
+    });
+  }, function () {
+    alert('PDFの作成に失敗しました。');
+    onFail();
+  });
+}
+var sheetActionBusy = false;
+function wireSheetActions() {
+  byId('tab-sheet').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-act]');
+    if (!b || sheetActionBusy) return;
+    sheetActionBusy = true;
+    var label = b.textContent;
+    b.disabled = true;
+    b.textContent = '作成中…';
+    function finish() {
+      sheetActionBusy = false;
+      b.disabled = false;
+      b.textContent = label;
+    }
+    var act = b.dataset.act;
+    if (act === 'saveImage') {
+      withSheetPngBlob(function (blob) {
+        saveBlobAsFile(blob, sheetFileName('png'), 'image/png', function (reason) {
+          alert('画像の保存に失敗しました（' + (reason || '理由不明') + '）。');
+        }, finish);
+      }, finish);
+    } else if (act === 'shareImage') {
+      withSheetPngBlob(function (blob) {
+        shareBlobAsFile(blob, sheetFileName('png'), 'image/png', finish);
+      }, finish);
+    } else if (act === 'savePdf') {
+      withSheetPdfBlob(function (blob) {
+        saveBlobAsFile(blob, sheetFileName('pdf'), 'application/pdf', function (reason) {
+          alert('PDFの保存に失敗しました（' + (reason || '理由不明') + '）。');
+        }, finish);
+      }, finish);
+    } else if (act === 'sharePdf') {
+      withSheetPdfBlob(function (blob) {
+        shareBlobAsFile(blob, sheetFileName('pdf'), 'application/pdf', finish);
+      }, finish);
+    } else {
+      finish();
+    }
+  });
+  var zoom = 100;
+  function applyZoom() {
+    var c = byId('sheetCanvas');
+    c.style.width = zoom + '%';
+    c.style.maxWidth = zoom === 100 ? '' : 'none';
+    byId('zoomLabel').textContent = zoom + '%';
+  }
+  byId('btnZoomIn').addEventListener('click', function () {
+    zoom = Math.min(300, zoom + 50); applyZoom();
+  });
+  byId('btnZoomOut').addEventListener('click', function () {
+    zoom = Math.max(50, zoom - 50); applyZoom();
+  });
+  byId('btnZoomFit').addEventListener('click', function () {
+    zoom = 100; applyZoom();
+    byId('sheetScroll').scrollTop = 0;
+  });
+}
+
+/* ================= 設定・試合一覧・バックアップ ================= */
+function renderGameList() {
+  var search = (byId('gameListSearch').value || '').trim();
+  var month = byId('gameListMonth').value || '';
+  var months = {};
+  db.archive.forEach(function (g) {
+    var m = (g.info.date || '').slice(0, 7);
+    if (/^\d{4}\/\d{2}$/.test(m)) months[m] = true;
+  });
+  var monthSel = byId('gameListMonth');
+  var current = monthSel.value;
+  monthSel.innerHTML = '<option value="">すべての月</option>' +
+    Object.keys(months).sort().reverse().map(function (m) {
+      return '<option value="' + m + '">' + m + '</option>';
+    }).join('');
+  monthSel.value = months[current] ? current : '';
+  month = monthSel.value;
+
+  var filtered = db.archive.map(function (g, i) { return { g: g, i: i }; })
+    .filter(function (x) {
+      if (month && (x.g.info.date || '').slice(0, 7) !== month) return false;
+      if (search) {
+        var hay = [x.g.info.tournament, x.g.teams.A.name, x.g.teams.B.name].join(' ');
+        if (hay.indexOf(search) < 0) return false;
+      }
+      return true;
+    });
+  byId('gameListCount').textContent =
+    '保存 ' + db.archive.length + '件中 ' + filtered.length + '件（最新20件まで表示）';
+  byId('gameList').innerHTML = filtered.length
+    ? filtered.slice(0, 20).map(function (x) { return gameRowHtml(x.g, x.i, 'archive'); }).join('')
+    : '<p class="empty-note">該当する試合はありません。</p>';
+}
+function openGameList() {
+  ui.gameListOpen = true;
+  byId('gameListPanel').style.display = '';
+  byId('settingsMain').style.display = 'none';
+  renderGameList();
+  window.scrollTo(0, 0);
+}
+function closeGameList() {
+  ui.gameListOpen = false;
+  byId('gameListPanel').style.display = 'none';
+  byId('settingsMain').style.display = '';
+}
+
+function exportBackup() {
+  var data = JSON.stringify({ app: 'scoresheet3x3', version: 1, db: db }, null, 2);
+  var blob = new Blob([data], { type: 'application/json' });
+  var now = new Date();
+  var name = '3x3スコアシート_バックアップ_' + now.getFullYear() +
+    pad2(now.getMonth() + 1) + pad2(now.getDate()) + '.json';
+  saveBlobAsFile(blob, name, 'application/json', function (reason) {
+    byId('backupStatus').textContent = 'バックアップの書き出しに失敗しました（' + reason + '）。';
+  });
+}
+function importBackupText(text) {
+  try {
+    var parsed = JSON.parse(text);
+    var src = parsed && parsed.db ? parsed.db : parsed;
+    if (!src || !src.current) throw new Error('形式が違います');
+    if (!window.confirm('バックアップから戻しますか？\n今の試合と過去の試合は、バックアップの内容に置き換わります。')) return;
+    db.current = L.normalizeGame(src.current);
+    db.archive = (Array.isArray(src.archive) ? src.archive : [])
+      .map(L.normalizeGame).slice(0, MAX_ARCHIVE);
+    ui.selected = null;
+    ui.swapPending = null;
+    saveDb();
+    renderAll();
+    byId('backupStatus').textContent = 'バックアップから戻しました。';
+    toast('バックアップから戻しました');
+  } catch (e) {
+    byId('backupStatus').textContent = 'バックアップを読み取れませんでした。ファイルをご確認ください。';
+  }
+}
+window.onBackupFile = function (text) { importBackupText(text); };
+window.onBackupError = function (code) {
+  if (code !== 1) byId('backupStatus').textContent = 'バックアップファイルを開けませんでした。';
+};
+
+function openExternal(url) {
+  if (bridgeHas(window.AndroidUpdate, 'openUrl')) {
+    try { window.AndroidUpdate.openUrl(url); return; } catch (e) {}
+  }
+  window.open(url, '_blank');
+}
+
+/* 広告を消す買い切り（結果は必ず表示する） */
+var adsRemoved = false;
+window.__onAdsRemoved = function (removed) {
+  adsRemoved = !!removed;
+  byId('removeAdsStatus').textContent = removed
+    ? '購入済みです。広告は表示されません。'
+    : '';
+  byId('btnRemoveAds').disabled = !!removed;
+  notifyAdVisibility();
+};
+window.__onRemoveAdsPrice = function (price) {
+  if (!adsRemoved) {
+    byId('btnRemoveAds').textContent = '🚫 広告を消す（買い切り ' + price + '）';
+  }
+};
+window.__onBillingMessage = function (msg) {
+  byId('removeAdsStatus').textContent = msg;
+  byId('btnRemoveAds').disabled = adsRemoved;
+  byId('btnRestorePurchase').disabled = false;
+  toast(msg);
+};
+
+function wireSettings() {
+  byId('btnOpenGameList').addEventListener('click', openGameList);
+  byId('btnCloseGameList').addEventListener('click', closeGameList);
+  byId('btnGameListTop').addEventListener('click', function () {
+    switchTab('settings');
+    openGameList();
+  });
+  byId('gameListSearch').addEventListener('input', renderGameList);
+  byId('gameListMonth').addEventListener('change', renderGameList);
+  document.addEventListener('click', function (e) {
+    var open = e.target.closest('button[data-open-game]');
+    if (open) { openArchivedGame(Number(open.dataset.openGame.split(':')[1])); return; }
+    var del = e.target.closest('button[data-delete-game]');
+    if (del) deleteArchivedGame(Number(del.dataset.deleteGame.split(':')[1]));
+  });
+  byId('btnGuideRestart').addEventListener('click', function () { startGuide(true); });
+  byId('btnSampleDelete').addEventListener('click', function () {
+    if (!window.confirm('サンプル試合を削除しますか？\n本番の試合データは消えません。')) return;
+    db.archive = db.archive.filter(function (g) { return !g.sample; });
+    if (game().sample) {
+      db.current = L.newGame();
+      db.current.info.date = todayText();
+    }
+    ui.selected = null;
+    ui.swapPending = null;
+    saveDb();
+    renderAll();
+    toast('サンプル試合を削除しました');
+  });
+  byId('btnBackupExport').addEventListener('click', exportBackup);
+  byId('btnBackupImport').addEventListener('click', function () {
+    if (bridgeHas(window.AndroidBackup, 'pickBackup')) {
+      try { window.AndroidBackup.pickBackup(); return; } catch (e) {}
+    }
+    byId('backupFileInput').click();
+  });
+  byId('backupFileInput').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    file.text().then(importBackupText, function () {
+      byId('backupStatus').textContent = 'バックアップファイルを読み取れませんでした。';
+    });
+    e.target.value = '';
+  });
+  byId('chkKeepScreenOn').addEventListener('change', function (e) {
+    settings.keepScreenOn = e.target.checked;
+    saveSettings();
+    applyKeepScreenOn();
+  });
+  byId('btnRemoveAds').addEventListener('click', function () {
+    if (bridgeHas(window.AndroidBilling, 'buyRemoveAds')) {
+      byId('removeAdsStatus').textContent = '購入画面を開いています…';
+      try { window.AndroidBilling.buyRemoveAds(); }
+      catch (e) { byId('removeAdsStatus').textContent = '現在購入できません。時間をおいてお試しください。'; }
+    } else {
+      byId('removeAdsStatus').textContent = 'この環境では購入できません。アプリ版でお試しください。';
+    }
+  });
+  byId('btnRestorePurchase').addEventListener('click', function () {
+    if (bridgeHas(window.AndroidBilling, 'restorePurchases')) {
+      byId('btnRestorePurchase').disabled = true;
+      byId('removeAdsStatus').textContent = '購入状態を確認しています…';
+      try { window.AndroidBilling.restorePurchases(); }
+      catch (e) {
+        byId('btnRestorePurchase').disabled = false;
+        byId('removeAdsStatus').textContent = '購入状態を確認できませんでした。';
+      }
+    } else {
+      byId('removeAdsStatus').textContent = 'この環境では購入状態を確認できません。アプリ版でお試しください。';
+    }
+  });
+  byId('linkHelp').addEventListener('click', function () { openExternal(HELP_URL); });
+  byId('linkPrivacy').addEventListener('click', function () { openExternal(PRIVACY_URL); });
+  byId('linkFeedback').addEventListener('click', function () { openExternal(FEEDBACK_URL); });
+  byId('btnCheckUpdate').addEventListener('click', function () { checkForUpdate(true); });
+}
+function applyKeepScreenOn() {
+  byId('chkKeepScreenOn').checked = !!settings.keepScreenOn;
+  if (bridgeHas(window.AndroidScreen, 'setKeepScreenOn')) {
+    try { window.AndroidScreen.setKeepScreenOn(!!settings.keepScreenOn); } catch (e) {}
+  }
+}
+
+/* ================= 初回案内（サンプル試合） ================= */
+var GUIDE_STEPS = [
+  { tab: 'info', text: 'サンプル試合「さくら対ひまわり」です。試合情報タブで大会名・日付・審判などを入力します。' },
+  { tab: 'roster', text: '選手登録タブで、各チーム5人まで背番号と名前を登録します。' },
+  { tab: 'record', text: '記録タブでコート内の選手をタップすると、1点・2点・フリースロー・ファウル・アンスポーツマンライクのボタンが出ます。' },
+  { tab: 'record', text: '交代はベンチの選手をタップしてから、交代するコート内の選手をタップします。タイムアウトは各チーム1回です。' },
+  { tab: 'sheet', text: 'スコアシートタブでは、記録が様式に自動で入ります。画像・PDFで保存したり、共有したりできます。' }
+];
+function startGuide(restart) {
+  if (restart && !game().sample) {
+    archiveCurrent();
+    db.current = sampleGame();
+    ui.selected = null;
+    ui.swapPending = null;
+    saveDb();
+    renderAll();
+  }
+  ui.guideStep = 0;
+  showGuideStep();
+}
+function showGuideStep() {
+  var step = GUIDE_STEPS[ui.guideStep];
+  if (!step) { endGuide(); return; }
+  byId('guideBanner').style.display = '';
+  byId('guideProgress').textContent = (ui.guideStep + 1) + ' / ' + GUIDE_STEPS.length;
+  byId('guideTitle').textContent = step.text;
+  byId('btnGuidePrev').disabled = ui.guideStep === 0;
+  byId('btnGuideNext').textContent = ui.guideStep === GUIDE_STEPS.length - 1 ? 'おわる' : '次へ →';
+  switchTab(step.tab);
+}
+function endGuide() {
+  ui.guideStep = -1;
+  byId('guideBanner').style.display = 'none';
+  settings.guideSeen = true;
+  saveSettings();
+}
+function wireGuide() {
+  byId('btnGuideClose').addEventListener('click', endGuide);
+  byId('btnGuidePrev').addEventListener('click', function () {
+    if (ui.guideStep > 0) { ui.guideStep--; showGuideStep(); }
+  });
+  byId('btnGuideNext').addEventListener('click', function () {
+    if (ui.guideStep >= GUIDE_STEPS.length - 1) endGuide();
+    else { ui.guideStep++; showGuideStep(); }
+  });
+}
+
+/* ================= 更新のお知らせ ================= */
+function checkForUpdate(manual) {
+  function status(msg) {
+    if (manual) byId('updateCheckStatus').textContent = msg;
+  }
+  if (!window.fetch) { status('更新を確認できませんでした。'); return; }
+  if (manual) status('更新を確認しています…');
+  fetch(UPDATE_INFO_URL + '?t=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (info) {
+      if (!info || typeof info.versionCode !== 'number') {
+        status('更新を確認できませんでした。');
+        return;
+      }
+      if (info.versionCode <= APP_VERSION_CODE) {
+        status('最新版です（バージョン ' + APP_VERSION + '）。');
+        return;
+      }
+      status('新しい版 ' + (info.versionName || '') + ' があります。');
+      var dismissed = 0;
+      try { dismissed = parseInt(localStorage.getItem(UPDATE_DISMISS_KEY) || '0', 10) || 0; } catch (e) {}
+      if (!manual && dismissed >= info.versionCode) return;
+      showUpdateBanner(info);
+    })
+    .catch(function () {
+      status('更新を確認できませんでした。通信環境をご確認ください。');
+    });
+}
+function showUpdateBanner(info) {
+  if (byId('updateBanner')) return;
+  var bar = document.createElement('div');
+  bar.id = 'updateBanner';
+  bar.className = 'update-banner';
+  var msg = document.createElement('span');
+  msg.className = 'update-banner-msg';
+  msg.textContent = '新しい版 ' + (info.versionName || '') + ' があります';
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'update-banner-btn';
+  btn.textContent = 'Playで更新';
+  btn.addEventListener('click', function () {
+    if (bridgeHas(window.AndroidUpdate, 'openStorePage')) {
+      try { window.AndroidUpdate.openStorePage(); } catch (e) {}
+    }
+  });
+  var close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'update-banner-close';
+  close.setAttribute('aria-label', '閉じる');
+  close.textContent = '×';
+  close.addEventListener('click', function () {
+    try { localStorage.setItem(UPDATE_DISMISS_KEY, String(info.versionCode)); } catch (e) {}
+    bar.remove();
+  });
+  bar.appendChild(msg);
+  bar.appendChild(btn);
+  bar.appendChild(close);
+  var header = byId('appbar');
+  header.parentNode.insertBefore(bar, header.nextSibling);
+}
+
+/* ================= 初期化 ================= */
+function renderAll() {
+  renderInfo();
+  renderRoster();
+  renderRecord();
+  renderFix();
+  drawSheet();
+}
+function init() {
+  loadDb();
+  loadSettings();
+  byId('settingsVersion').textContent = APP_VERSION;
+  document.querySelectorAll('#tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { switchTab(b.dataset.tab); });
+  });
+  wireInfo();
+  wireRoster();
+  wireRecord();
+  wireFix();
+  wireSheetActions();
+  wireSettings();
+  wireGuide();
+  renderAll();
+  applyKeepScreenOn();
+  switchTab('info');
+  if (!settings.guideSeen && game().sample) startGuide(false);
+  setTimeout(function () { checkForUpdate(false); }, 1500);
+}
+document.addEventListener('DOMContentLoaded', init);
+
+/* テスト・確認用 */
+window.__app3x3 = {
+  getDb: function () { return db; },
+  getState: state,
+  switchTab: switchTab,
+  adVisibleForTab: adVisibleForTab,
+  sheetFileName: sheetFileName,
+  APP_VERSION: APP_VERSION,
+  APP_VERSION_CODE: APP_VERSION_CODE
+};
