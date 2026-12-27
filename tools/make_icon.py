@@ -40,7 +40,7 @@ def vertical_gradient(size, top, bottom):
 
 
 def draw_ball(img, cx, cy, r):
-    """質感のあるバスケットボール（グラデーション＋粒＋継ぎ目）"""
+    """3x3公式ボール（黄色と青のパネル、グラデーション＋粒＋継ぎ目で質感）"""
     ball = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     px = ball.load()
     for y in range(r * 2):
@@ -52,17 +52,25 @@ def draw_ball(img, cx, cy, r):
             # 左上からの光
             light = max(0.0, 1.0 - math.sqrt((dx + r * 0.45) ** 2 + (dy + r * 0.5) ** 2) / (r * 1.9))
             edge = math.sqrt(d2) / r
-            base = (232, 102, 18)
+            # 3x3公式ボール：黄色地に左右の青パネル（曲線境界）
+            nx, ny = dx / r, dy / r
+            boundary = 0.52 + 0.18 * ny * ny
+            if abs(nx) > boundary:
+                base = (18, 62, 160)      # 青パネル
+            elif abs(ny) > 0.78 and abs(nx) < 0.34:
+                base = (18, 62, 160)      # 上下中央の青パネル
+            else:
+                base = (245, 183, 18)     # 黄色パネル
             shade = 0.55 + 0.65 * light - 0.25 * edge * edge
             px[x, y] = tuple(min(255, int(c * shade)) for c in base) + (255,)
     d = ImageDraw.Draw(ball)
     rng = random.Random(42)
-    for _ in range(2600):
+    for _ in range(1500):
         a = rng.uniform(0, math.tau)
         rr = r * math.sqrt(rng.uniform(0, 1)) * 0.98
         x, y = r + rr * math.cos(a), r + rr * math.sin(a)
-        d.ellipse([x - 2, y - 2, x + 2, y + 2], fill=(120, 45, 5, 90))
-    seam = (40, 18, 8, 255)
+        d.ellipse([x - 1.4, y - 1.4, x + 1.4, y + 1.4], fill=(70, 50, 10, 55))
+    seam = (25, 25, 35, 255)
     w = max(5, r // 28)
     d.ellipse([2, 2, r * 2 - 2, r * 2 - 2], outline=seam, width=w)
     d.line([(0, r), (r * 2, r)], fill=seam, width=w)
