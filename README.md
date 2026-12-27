@@ -62,8 +62,7 @@
 - 単一 Activity + WebView。画面は `app/src/main/assets/app/`（HTML/CSS/JS）、
   記録ロジックは `logic.js`（純粋関数、テスト共用）
 - ビルドは手作業（`./build.sh`）。AAB は upload 鍵、APK はデバッグ署名
-- AdMob ID は `AdMobIds.kt` の2定数に集約。現在は Google 公式テスト ID。
-  **本番 ID 未設定のまま Play へ提出しないこと**
+- AdMob ID は `AdMobIds.kt` の2定数に集約。本番 ID 設定済み（2026-12-27 登録）
 - テスト: `~/workspace/.render-tools/test_3x3_scoresheet_v1.mjs`
   （ロジック・UI・シート記入位置・360px/820px レイアウト）
 - バージョン情報: `docs/version.json`（アプリの更新確認が参照）
