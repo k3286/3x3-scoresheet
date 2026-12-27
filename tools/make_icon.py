@@ -6,8 +6,8 @@
 出力: play-assets/icon-512.png、各密度 mipmap、adaptive foreground。
 """
 import math
-import pathlib
 import random
+import pathlib
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -40,7 +40,7 @@ def vertical_gradient(size, top, bottom):
 
 
 def draw_ball(img, cx, cy, r):
-    """3x3公式ボール参考：黄色地＋青の太い帯パネル＋オレンジ継ぎ目＋粒感。
+    """3x3公式ボール参考：黄色地＋青の太い帯パネル＋オレンジ継ぎ目。質感はグラデーションと陰影のみ（白い点々なし）。
     ボール上に「3x3」の文字のみ（メーカー・団体ロゴは入れない）。"""
     ball = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     px = ball.load()
@@ -59,25 +59,50 @@ def draw_ball(img, cx, cy, r):
                 base = (16, 58, 150)       # 青パネル
             else:
                 base = (248, 186, 20)      # 黄色パネル
-            shade = 0.58 + 0.62 * light - 0.22 * edge * edge
+            shade = 0.52 + 0.72 * light - 0.30 * edge * edge
             px[x, y] = tuple(min(255, int(c * shade)) for c in base) + (255,)
     d = ImageDraw.Draw(ball)
-    # 粒感（公式ボールの表面の凹凸）
+    # 革の粒感：白い点々は使わず、同系色の濃淡だけで表現
+    grain = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
+    gd2 = ImageDraw.Draw(grain)
     rng = random.Random(42)
-    for _ in range(1400):
+    for _ in range(2600):
         a = rng.uniform(0, math.tau)
-        rr = r * math.sqrt(rng.uniform(0, 1)) * 0.98
+        rr = r * math.sqrt(rng.uniform(0, 1)) * 0.985
         x, y = r + rr * math.cos(a), r + rr * math.sin(a)
-        dot = max(1.0, r * 0.008)
-        fill = (90, 60, 10, 30) if rng.random() < 0.6 else (255, 240, 190, 22)
-        d.ellipse([x - dot, y - dot, x + dot, y + dot], fill=fill)
-    # 継ぎ目はオレンジ（公式ボールどおり）
+        nx, ny = (x - r) / r, (y - r) / r
+        boundary = 0.46 + 0.22 * ny * ny
+        blue = abs(nx) > boundary or (abs(ny) > 0.80 and abs(nx) < 0.30)
+        dot = max(1.2, r * rng.uniform(0.010, 0.020))
+        if rng.random() < 0.55:  # 凹み＝同系色の濃い影
+            fill = (6, 26, 78, 34) if blue else (150, 96, 0, 30)
+        else:                    # 凸み＝同系色の明るい面（白にはしない）
+            fill = (52, 104, 196, 28) if blue else (255, 206, 64, 26)
+        gd2.ellipse([x - dot, y - dot * 0.8, x + dot, y + dot * 0.8], fill=fill)
+    ball.alpha_composite(grain.filter(ImageFilter.GaussianBlur(max(1, r // 90))))
+    # 左上の柔らかい光沢（グラデーション）
+    gloss = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(gloss)
+    for i in range(24, 0, -1):
+        t = i / 24
+        gd.ellipse([r * (0.52 - 0.34 * t), r * (0.42 - 0.30 * t),
+                    r * (0.52 + 0.34 * t), r * (0.42 + 0.30 * t)],
+                   fill=(255, 236, 180, int(7 * (1 - t) + 2)))
+    ball.alpha_composite(gloss.filter(ImageFilter.GaussianBlur(max(2, r // 18))))
+    d = ImageDraw.Draw(ball)
+    # 継ぎ目はオレンジ（公式ボールどおり）。溝の影と縁の光で立体感を出す
     seam = (232, 92, 4, 255)
     w = max(4, r // 30)
-    d.line([(0, r), (r * 2, r)], fill=seam, width=w)
-    d.line([(r, 0), (r, r * 2)], fill=seam, width=w)
-    d.arc([-r * 0.55, r * 0.08, r * 0.75, r * 1.92], start=-78, end=78, fill=seam, width=w)
-    d.arc([r * 1.25, r * 0.08, r * 2.55, r * 1.92], start=102, end=258, fill=seam, width=w)
+    def seams(draw, fill, width, dx=0, dy=0):
+        draw.line([(dx, r + dy), (r * 2 + dx, r + dy)], fill=fill, width=width)
+        draw.line([(r + dx, dy), (r + dx, r * 2 + dy)], fill=fill, width=width)
+        draw.arc([-r * 0.55 + dx, r * 0.08 + dy, r * 0.75 + dx, r * 1.92 + dy],
+                 start=-78, end=78, fill=fill, width=width)
+        draw.arc([r * 1.25 + dx, r * 0.08 + dy, r * 2.55 + dx, r * 1.92 + dy],
+                 start=102, end=258, fill=fill, width=width)
+    seams(d, (120, 44, 0, 160), w + max(2, w // 2), dy=max(1, w // 3))  # 溝の影
+    seams(d, seam, w)
+    seams(d, (255, 166, 88, 150), max(2, w // 3), dy=-max(1, w // 3))   # 縁の光
     d.ellipse([2, 2, r * 2 - 2, r * 2 - 2], outline=(30, 30, 40, 255), width=w)
     # 「3x3」の文字（公式ボールの表記位置＝右下寄り、少し傾ける）
     label = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
