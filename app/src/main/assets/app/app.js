@@ -5,8 +5,8 @@
  * 記録から自動記入する。保存・共有は Android ブリッジ（無ければダウンロード）。 */
 'use strict';
 
-var APP_VERSION = '1.8';
-var APP_VERSION_CODE = 9;
+var APP_VERSION = '1.9';
+var APP_VERSION_CODE = 10;
 var HELP_URL = 'https://k3286.github.io/3x3-scoresheet/help.html';
 var PRIVACY_URL = 'https://k3286.github.io/3x3-scoresheet/privacy-policy.html';
 var FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';

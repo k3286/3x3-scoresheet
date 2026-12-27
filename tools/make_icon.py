@@ -40,14 +40,15 @@ def vertical_gradient(size, top, bottom):
 
 
 def _upper_band_center(nx):
-    """写真の上部青帯の中心線。左端では中ほど、中央上で最も高く、
-    右端ではやや下がる弧（写真の3点を通る二次曲線）。"""
-    return -0.72 - 0.205 * nx + 0.305 * nx * nx
+    """写真を重ねて測った上部青帯の中心線（ボール半径=1の正規化座標）。
+    実測中心: nx=-0.5で-0.56、-0.3で-0.76、-0.1で-0.88、0.1で-0.94。
+    右上へ抜けていく弧で、右側では上縁に接する。"""
+    return -0.918 - 0.348 * nx + 0.723 * nx * nx
 
 
 def _upper_band_half(nx):
-    slope = -0.205 + 0.610 * nx
-    return 0.105 * math.sqrt(1 + slope * slope)
+    slope = -0.348 + 1.446 * nx
+    return 0.072 * math.sqrt(1 + slope * slope)
 
 
 def _upper_band_top(nx):
@@ -59,13 +60,14 @@ def _upper_band_bottom(nx):
 
 
 def _lower_band_center(nx):
-    """写真の下部青帯の中心線。左やや上、中央で下がり、右で上がる。"""
-    return 0.48 - 0.053 * nx - 0.166 * nx * nx
+    """写真実測の下部青帯の中心線。nx=-0.9で0.21、-0.5で0.40、
+    0で0.50、0.6で0.45（左で上がり中央で最も下がる弧）。"""
+    return 0.508 + 0.067 * nx - 0.283 * nx * nx
 
 
 def _lower_band_half(nx):
-    slope = -0.053 - 0.332 * nx
-    return 0.135 * math.sqrt(1 + slope * slope)
+    slope = 0.067 - 0.566 * nx
+    return 0.082 * math.sqrt(1 + slope * slope)
 
 
 def _lower_band_top(nx):
@@ -78,7 +80,8 @@ def _lower_band_bottom(nx):
 
 def _left_panel_edge(ny):
     """写真の左青パネルの右縁。中央で最も右へ張る曲線。"""
-    return -0.60 - 0.50 * ny * ny
+    # 実測の右縁: ny=-0.2で-0.65、0で-0.67、0.2で-0.60
+    return -0.67 + 0.10 * ny + 0.55 * ny * ny
 
 
 def is_blue_panel(nx, ny):
@@ -111,11 +114,11 @@ def draw_ball(img, cx, cy, r):
             nz = math.sqrt(max(0.0, 1.0 - nx * nx - ny * ny))
             diffuse = max(0.0, nx * lx + ny * ly + nz * lz)
             if is_blue_panel(nx, ny):
-                base = (0, 62, 162)        # 写真の鮮やかな青
+                base = (8, 54, 150)        # 写真の鮮やかな青
             elif ny > _lower_band_bottom(nx):
-                base = (246, 146, 0)       # 下部は橙寄りの黄色
+                base = (234, 138, 0)       # 下部は橙寄りの黄色
             else:
-                base = (253, 178, 0)       # 写真の明るい山吹色
+                base = (248, 178, 10)       # 写真の明るい山吹色
             shade = 0.78 + 0.36 * diffuse - 0.14 * (1.0 - nz) ** 2
             px[x, y] = tuple(min(255, int(c * shade)) for c in base) + (255,)
     # 革の細かい粒感：白は使わず、同系色の濃淡を密に
@@ -151,9 +154,10 @@ def draw_ball(img, cx, cy, r):
         curve(_lower_band_top, -0.98, 0.98),          # 下部青帯の上縁
         curve(_lower_band_bottom, -0.98, 0.98),       # 下部青帯の下縁
         [pt(_left_panel_edge(t), t) for t in
-         (-0.30 + 0.66 * i / 40 for i in range(41))],  # 左パネルの右縁
-        curve(lambda nx: -0.03 - 0.12 * nx - 0.08 * nx * nx, -0.98, 0.98),  # 中央の横継ぎ目
-        curve(lambda nx: 0.78 - 0.18 * nx - 0.10 * nx * nx, -0.80, 0.92),  # 下部パネルの弧
+         (-0.18 + 0.48 * i / 40 for i in range(41))],  # 左パネルの右縁
+        curve(lambda nx: -0.10 - 0.04 * nx + 0.02 * nx * nx, -0.98, 0.98),  # 中央の横継ぎ目
+        curve(lambda nx: _lower_band_top(nx) - 0.10, -0.98, 0.98),  # 下部帯の上の継ぎ目
+        curve(lambda nx: 0.80 - 0.06 * nx - 0.22 * nx * nx, -0.80, 0.92),  # 下部パネルの弧
     ]
     w = max(3, r // 42)
     for path in seam_paths:
@@ -169,9 +173,9 @@ def draw_ball(img, cx, cy, r):
     # 「3x3」の文字（写真の表記位置＝右下、少し傾ける）
     label = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     ld = ImageDraw.Draw(label)
-    ld.text((r * 1.44, r * 1.14), "3x3", font=font(int(r * 0.34)),
+    ld.text((r * 1.50, r * 1.26), "3x3", font=font(int(r * 0.30)),
             fill=(16, 16, 20, 255), anchor="mm")
-    label = label.rotate(13, resample=Image.BICUBIC, center=(r * 1.44, r * 1.14))
+    label = label.rotate(13, resample=Image.BICUBIC, center=(r * 1.50, r * 1.26))
     ball.alpha_composite(label)
     mask = Image.new("L", (r * 2, r * 2), 0)
     ImageDraw.Draw(mask).ellipse([0, 0, r * 2, r * 2], fill=255)
