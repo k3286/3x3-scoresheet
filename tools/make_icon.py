@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RES = ROOT / "app/src/main/res"
 SOURCE = (ROOT / "play-assets"
-          / "media-generation-team-a-team-b-0-e58fcdeb-1e13-40fb-8071-95b7b4b7af4e.webp")
+          / "media-generation-0-df629812-86fe-418e-a654-12febc320449.webp")
 DENSITIES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 
 
