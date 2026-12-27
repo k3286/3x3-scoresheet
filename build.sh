@@ -20,8 +20,8 @@ BUNDLETOOL="$HOME/tools/dl/bundletool-all-1.17.2.jar"
 PROJ="$HOME/workspace/3x3-scoresheet-android"
 SRC="$PROJ/app/src/main"
 WORK="$PROJ/build-work"
-VERSION_CODE=3
-VERSION_NAME="1.2"
+VERSION_CODE=4
+VERSION_NAME="1.3"
 OUT_APK="$PROJ/3x3-scoresheet-v${VERSION_CODE}.apk"
 OUT_AAB="$PROJ/3x3-scoresheet-v${VERSION_CODE}.aab"
 KT_SOURCES=(
@@ -207,6 +207,7 @@ unzip -lv "$OUT_APK" | grep -E "resources.arsc|classes.*dex"
 for s in AndroidAd setBannerVisible AndroidSave saveFile AndroidShare shareFile \
          AndroidBackup pickBackup AndroidScreen setKeepScreenOn AndroidUpdate \
          openStorePage openUrl AndroidBilling buyRemoveAds restorePurchases \
+         AndroidBg pickImage __bgPicked \
          remove_ads ca-app-pub-3940256099942544/6300978111; do
   if grep -a -q "$s" "$WORK"/dex/classes*.dex; then
     echo "dex contains: $s"

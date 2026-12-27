@@ -5,8 +5,8 @@
  * 記録から自動記入する。保存・共有は Android ブリッジ（無ければダウンロード）。 */
 'use strict';
 
-var APP_VERSION = '1.2';
-var APP_VERSION_CODE = 3;
+var APP_VERSION = '1.3';
+var APP_VERSION_CODE = 4;
 var HELP_URL = 'https://k3286.github.io/3x3-scoresheet/help.html';
 var PRIVACY_URL = 'https://k3286.github.io/3x3-scoresheet/privacy-policy.html';
 var FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
@@ -772,6 +772,16 @@ function drawSheetInto(canvas) {
     ctx.textAlign = align || 'left';
     ctx.fillText(str, x, y);
   }
+  function textFit(str, x, y, size, bold, align, maxW) {
+    var s = size;
+    ctx.font = (bold ? '700 ' : '') + s + 'px "Liberation Serif","Times New Roman",serif';
+    while (ctx.measureText(str).width > maxW && s > 1.6) {
+      s -= 0.1;
+      ctx.font = (bold ? '700 ' : '') + s + 'px "Liberation Serif","Times New Roman",serif';
+    }
+    ctx.textAlign = align || 'left';
+    ctx.fillText(str, x, y);
+  }
   function penText(str, x, y, size, align, maxW) {
     if (!str) return;
     ctx.save();
@@ -779,13 +789,22 @@ function drawSheetInto(canvas) {
     var s = size;
     ctx.font = '700 ' + s + 'px "Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif';
     if (maxW) {
-      while (ctx.measureText(str).width > maxW && s > 1.8) {
+      while (ctx.measureText(str).width > maxW && s > 3.0) {
         s -= 0.2;
         ctx.font = '700 ' + s + 'px "Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif';
       }
     }
     ctx.textAlign = align || 'left';
-    ctx.fillText(str, x, y);
+    var tw = ctx.measureText(str).width;
+    if (maxW && tw > maxW) {
+      /* 高さは保ったまま横だけ詰める（日付などが小さくなりすぎない） */
+      var ax = align === 'center' ? x : (align === 'right' ? x - maxW : x);
+      ctx.translate(ax, 0);
+      ctx.scale(maxW / tw, 1);
+      ctx.fillText(str, align === 'center' ? maxW / 2 : (align === 'right' ? maxW : 0), y);
+    } else {
+      ctx.fillText(str, x, y);
+    }
     ctx.restore();
   }
   function penX(x, y, w, h) {
@@ -800,32 +819,34 @@ function drawSheetInto(canvas) {
   text('3X3 SCORESHEET', 105, 10.6, 4.9, true, 'center');
   text('Team A', 5.0, 17.6, 3.5, true);
   line(20.3, 18.1, 100.3, 18.1);
-  penText(g.teams.A.name, 21.3, 17.7, 4.2, 'left', 77);
+  penText(g.teams.A.name, 21.3, 17.3, 4.2, 'left', 77);
   text('Team B', 106.0, 17.6, 3.5, true);
   line(126.2, 18.1, 206.1, 18.1);
-  penText(g.teams.B.name, 127.2, 17.7, 4.2, 'left', 77);
+  penText(g.teams.B.name, 127.2, 17.3, 4.2, 'left', 77);
 
   /* ヘッダーボックス */
   var hb = SHEET.headerBox;
   rect(hb.x, hb.y, hb.w, hb.h, 0.5);
+  /* 公式オリジナルの並び：左 Competition/Category/Game No.（長い記入線）、
+     中央 Date/Time/Court、右 Referees #1/#2・Supervisor */
   var fields = [
-    ['Competition', 7.1, 27.8, 40.5, 0, g.info.tournament],
-    ['Date', 43.5, 60.3, 74.3, 0, g.info.date],
-    ['Referees', 79.0, null, null, 0, ''],
-    ['#1', 96.5, 106.1, 204.9, 0, g.info.referee1],
-    ['Category', 7.1, 27.8, 40.5, 1, g.info.category],
-    ['Time', 43.5, 60.3, 74.3, 1, g.info.time],
-    ['#2', 96.5, 106.1, 204.9, 1, g.info.referee2],
-    ['Game No.', 7.1, 27.8, 40.5, 2, g.info.gameNo],
-    ['Court', 43.5, 60.3, 74.3, 2, g.info.court],
-    ['Supervisor', 79.0, 101.1, 204.9, 2, g.info.supervisor]
+    ['Competition', 7.1, 27.8, 96.5, 0, g.info.tournament],
+    ['Date', 102.5, 113.5, 132.5, 0, g.info.date],
+    ['Referees', 139.5, null, null, 0, ''],
+    ['#1', 155.5, 162.5, 204.9, 0, g.info.referee1],
+    ['Category', 7.1, 27.8, 96.5, 1, g.info.category],
+    ['Time', 102.5, 113.5, 132.5, 1, g.info.time],
+    ['#2', 155.5, 162.5, 204.9, 1, g.info.referee2],
+    ['Game No.', 7.1, 27.8, 96.5, 2, g.info.gameNo],
+    ['Court', 102.5, 113.5, 132.5, 2, g.info.court],
+    ['Supervisor', 139.5, 162.5, 204.9, 2, g.info.supervisor]
   ];
   fields.forEach(function (f) {
     var y = hb.y + 2.6 + f[4] * 8;
-    text(f[0], f[1], y + 3.4, 3.5, true);
+    textFit(f[0], f[1], y + 3.4, 3.5, true, 'left', (f[2] ? f[2] - f[1] - 0.6 : 17));
     if (f[2]) {
       line(f[2], y + 3.7, f[3], y + 3.7);
-      penText(f[5], f[2] + 0.8, y + 3.4, 3.8, 'left', f[3] - f[2] - 1.6);
+      penText(f[5], f[2] + 0.8, y + 3.0, 3.8, 'left', f[3] - f[2] - 1.6);
     }
   });
 
@@ -840,18 +861,12 @@ function drawSheetInto(canvas) {
     var team = g.teams[teamKey];
     text('Team ' + teamKey, ox + 2.3, oy + 6.2, 3.9, true);
     line(ox + 19.1, oy + 6.9, ox + 97.3, oy + 6.9);
-    penText(team.name, ox + 20.1, oy + 6.5, 4.2, 'left', 76);
+    penText(team.name, ox + 20.1, oy + 6.1, 4.2, 'left', 76);
     text('Time out', ox + 8.5, oy + 12.7, 3.3);
     rect(ox + 11.1, oy + 13.5, 8, 5.6);
     if (st.timeoutUsed[teamKey]) {
       penX(ox + 11.1, oy + 13.5, 8, 5.6);
       sheetMarks.push({ kind: 'timeout', team: teamKey, x: ox + 15.1, y: oy + 16.3 });
-    }
-    text('1st possession', ox + 4.5, oy + 25.6, 3.3);
-    rect(ox + 11.1, oy + 26.4, 8, 5.6);
-    if (g.firstPossession === teamKey) {
-      penX(ox + 11.1, oy + 26.4, 8, 5.6);
-      sheetMarks.push({ kind: 'firstPossession', team: teamKey, x: ox + 15.1, y: oy + 29.2 });
     }
     text('Team fouls', ox + 52, oy + 12.7, 3.3);
     var foulBoxes = [];
@@ -889,9 +904,9 @@ function drawSheetInto(canvas) {
     line(tx + colUns + 13.45, ty + 4.5, tx + colUns + 13.45, ty + 9 + 8.6 * 5);
     line(tx + colUns, ty + 4.5, tx + tw, ty + 4.5);
     for (i = 1; i < 5; i++) line(tx, ty + 9 + 8.6 * i, tx + tw, ty + 9 + 8.6 * i);
-    text('Players', tx + 1.2, ty + 6.2, 3.3, true);
+    textFit('Players', tx + 1.2, ty + 6.2, 3.3, true, 'left', colNo - 2.4);
     text('No.', tx + colNo + 3.85, ty + 6.2, 3.3, true, 'center');
-    text('Unsportsmanlike', tx + colUns + 13.45, ty + 3.6, 3.1, true, 'center');
+    textFit('Unsportsmanlike', tx + colUns + 13.45, ty + 3.6, 3.1, true, 'center', 25.9);
     text('1', tx + colUns + 6.7, ty + 8.1, 3.5, true, 'center');
     text('2', tx + colUns + 20.2, ty + 8.1, 3.5, true, 'center');
     team.players.forEach(function (p, idx) {
@@ -952,7 +967,7 @@ function drawSheetInto(canvas) {
     text(o[0], lb.x + 2.3, y + 3.6, 3.5, true);
     if (i === 2) text('Operator', lb.x + 2.3, y + 7.4, 3.5, true);
     line(lb.x + 29.1, lb.y + 203 + i * 10.5, lb.x + 97.3, lb.y + 203 + i * 10.5);
-    penText(o[1], lb.x + 30.1, lb.y + 202.6 + i * 10.5, 3.9, 'left', 66);
+    penText(o[1], lb.x + 30.1, lb.y + 202.2 + i * 10.5, 3.9, 'left', 66);
   });
 
   /* 右ボックス：ランニングスコア */
@@ -965,7 +980,11 @@ function drawSheetInto(canvas) {
     rect(x, y, 45.5, 7 + 8.2 * 12);
     line(x, y + 7, x + 45.5, y + 7);
     var cx = x;
-    runCols.slice(0, 3).forEach(function (w) { cx += w; line(cx, y, cx, y + 7 + 8.2 * 12); });
+    runCols.slice(0, 3).forEach(function (w, ci) {
+      cx += w;
+      /* 見出し行は A/B の2列結合。内側の縦線は見出しの下から引く */
+      line(cx, ci === 1 ? y : y + 7, cx, y + 7 + 8.2 * 12);
+    });
     for (var i = 1; i < 12; i++) line(x, y + 7 + 8.2 * i, x + 45.5, y + 7 + 8.2 * i);
     text('A', x + 11.2, y + 5.2, 3.5, true, 'center');
     text('B', x + 33.9, y + 5.2, 3.5, true, 'center');
@@ -1037,8 +1056,8 @@ function drawSheetInto(canvas) {
     line(rb.x + 62.6, rb.y + top + 3.6, rb.x + 76.3, rb.y + top + 3.6);
     text('B', rb.x + 78.6, rb.y + top + 3.6, 3.5, true);
     line(rb.x + 83.6, rb.y + top + 3.6, rb.x + 97.3, rb.y + top + 3.6);
-    if (aVal !== null) penText(String(aVal), rb.x + 69.4, rb.y + top + 3.3, 4.4, 'center');
-    if (bVal !== null) penText(String(bVal), rb.x + 90.4, rb.y + top + 3.3, 4.4, 'center');
+    if (aVal !== null) penText(String(aVal), rb.x + 69.4, rb.y + top + 2.9, 4.4, 'center');
+    if (bVal !== null) penText(String(bVal), rb.x + 90.4, rb.y + top + 2.9, 4.4, 'center');
   }
   var hasOt = st.otScore.A + st.otScore.B > 0 || g.period === 'ot';
   var showFinal = g.finished || !!st.winner;
@@ -1051,31 +1070,24 @@ function drawSheetInto(canvas) {
     if (hasOt) sheetMarks.push({ kind: 'otScore', a: st.score.A, b: st.score.B, x: rb.x + 69.4, y: rb.y + 128 });
   }
   line(rb.x, rb.y + 130, rb.x + rb.w, rb.y + 130, 0.5);
-  text('Name of the winning team', rb.x + 2.5, rb.y + 137.2, 3.5, true);
+  text("Referee's Signature", rb.x + 2.5, rb.y + 137.2, 3.5, true);
   line(rb.x + 2.5, rb.y + 143.5, rb.x + 97.3, rb.y + 143.5);
-  if (st.winner) {
-    penText(L.teamLabel(g, st.winner), rb.x + 3.5, rb.y + 142.8, 4.6, 'left', 92);
-    sheetMarks.push({ kind: 'winner', team: st.winner, x: rb.x + 3.5, y: rb.y + 142.8 });
-  }
   line(rb.x, rb.y + 146.5, rb.x + rb.w, rb.y + 146.5, 0.5);
-  text("Referee's Signature", rb.x + 2.5, rb.y + 153.7, 3.5, true);
+  text("Sports Supervisor's Signature", rb.x + 2.5, rb.y + 153.7, 3.5, true);
   line(rb.x + 2.5, rb.y + 160, rb.x + 97.3, rb.y + 160);
   line(rb.x, rb.y + 163, rb.x + rb.w, rb.y + 163, 0.5);
-  text("Sports Supervisor's Signature", rb.x + 2.5, rb.y + 170.2, 3.5, true);
-  line(rb.x + 2.5, rb.y + 176.5, rb.x + 97.3, rb.y + 176.5);
-  line(rb.x, rb.y + 179.5, rb.x + rb.w, rb.y + 179.5, 0.5);
-  text('Game protest requested:', rb.x + 2.5, rb.y + 187.6, 3.5);
-  rect(rb.x + 72, rb.y + 182.5, 8.3, 5.9);
+  text('Game protest requested:', rb.x + 2.5, rb.y + 171.1, 3.5);
+  rect(rb.x + 72, rb.y + 166, 8.3, 5.9);
   if (g.info.protest) {
-    penX(rb.x + 72, rb.y + 182.5, 8.3, 5.9);
-    sheetMarks.push({ kind: 'protest', x: rb.x + 76.1, y: rb.y + 185.4 });
+    penX(rb.x + 72, rb.y + 166, 8.3, 5.9);
+    sheetMarks.push({ kind: 'protest', x: rb.x + 76.1, y: rb.y + 168.9 });
   }
-  text('Yes', rb.x + 84, rb.y + 187.6, 3.5);
-  text("Team's Name:", rb.x + 2.5, rb.y + 195.1, 3.5);
-  line(rb.x + 27.2, rb.y + 195, rb.x + 97.3, rb.y + 195);
-  penText(g.info.protestTeam, rb.x + 28.2, rb.y + 194.7, 3.9, 'left', 68);
-  line(rb.x, rb.y + 198, rb.x + rb.w, rb.y + 198, 0.5);
-  text("(Player's signature)", rb.x + rb.w / 2, rb.y + 206.2, 3.5, false, 'center');
+  text('Yes', rb.x + 84, rb.y + 171.1, 3.5);
+  text("Team's Name:", rb.x + 2.5, rb.y + 183.6, 3.5);
+  line(rb.x + 27.2, rb.y + 183.5, rb.x + 97.3, rb.y + 183.5);
+  penText(g.info.protestTeam, rb.x + 28.2, rb.y + 182.8, 3.9, 'left', 68);
+  line(rb.x + 2.5, rb.y + 228.5, rb.x + 97.3, rb.y + 228.5);
+  text("(Player's signature)", rb.x + rb.w / 2, rb.y + 234.5, 3.5, false, 'center');
 
   window.__lastSheetMarks = sheetMarks;
 }
@@ -1624,6 +1636,181 @@ function showUpdateBanner(info) {
   header.parentNode.insertBefore(bar, header.nextSibling);
 }
 
+
+/* ================= テーマカラー・背景（既存スコアシートと同じ） =================
+   テーマは CSS 変数（--accent など）で切り替え、柄は #appbar だけに付く。
+   背景は body の一番後ろだけを変え、シート様式・白いカードには触れない。
+   写真は白かぶせ（60〜97%・初期値85%）を重ねる。どちらも localStorage に
+   端末ごとに保存し、バックアップの対象には含めない。 */
+var THEME_KEY = 'scoresheet3x3-theme-v1';
+var THEME_NAMES = ['asanoha', 'ichimatsu', 'shippou', 'kikkou', 'stripe', 'dot', 'argyle', 'chevron'];
+var themeName = '';
+try {
+  var themeRaw = localStorage.getItem(THEME_KEY);
+  if (themeRaw && THEME_NAMES.indexOf(themeRaw) >= 0) themeName = themeRaw;
+} catch (e) {}
+function applyTheme() {
+  if (!document.body) return;
+  if (themeName) document.body.setAttribute('data-theme', themeName);
+  else document.body.removeAttribute('data-theme');
+  document.querySelectorAll('.theme-swatch').forEach(function (sw) {
+    var v = sw.getAttribute('data-theme');
+    var on = (themeName === '' && v === 'default') || v === themeName;
+    sw.classList.toggle('selected', on);
+  });
+}
+var BG_KEY = 'scoresheet3x3-bg-v1';
+var bgSetting = { kind: 'default', color: '', data: '', overlay: 85 };
+try {
+  var bgRaw = localStorage.getItem(BG_KEY);
+  if (bgRaw) {
+    var bgParsed = JSON.parse(bgRaw);
+    if (bgParsed && (bgParsed.kind === 'color' || bgParsed.kind === 'image')) {
+      bgSetting = {
+        kind: bgParsed.kind,
+        color: bgParsed.color || '',
+        data: bgParsed.data || '',
+        overlay: Math.min(97, Math.max(60, Number(bgParsed.overlay) || 85))
+      };
+    }
+  }
+} catch (e) {}
+function saveBgSetting() {
+  try { localStorage.setItem(BG_KEY, JSON.stringify(bgSetting)); } catch (e) {}
+}
+function applyBg() {
+  var b = document.body;
+  if (!b) return;
+  b.style.backgroundImage = '';
+  b.style.backgroundColor = '';
+  b.style.backgroundSize = '';
+  b.style.backgroundPosition = '';
+  b.style.backgroundRepeat = '';
+  b.style.backgroundAttachment = '';
+  if (bgSetting.kind === 'color' && bgSetting.color) {
+    b.style.backgroundColor = bgSetting.color;
+  } else if (bgSetting.kind === 'image' && bgSetting.data) {
+    var a = bgSetting.overlay / 100;
+    b.style.backgroundColor = '#f4f6f8';
+    b.style.backgroundImage = 'linear-gradient(rgba(255,255,255,' + a + '), rgba(255,255,255,' + a + ')), url("' + bgSetting.data + '")';
+    b.style.backgroundSize = 'cover';
+    b.style.backgroundPosition = 'center center';
+    b.style.backgroundRepeat = 'no-repeat';
+    b.style.backgroundAttachment = 'fixed';
+  }
+  document.querySelectorAll('.bg-swatch').forEach(function (sw) {
+    var v = sw.getAttribute('data-bg');
+    var on = (bgSetting.kind === 'default' && v === 'default') ||
+             (bgSetting.kind === 'color' && v === bgSetting.color);
+    sw.classList.toggle('selected', on);
+  });
+  var ov = byId('bgOverlay');
+  if (ov) ov.value = bgSetting.overlay;
+  var ovv = byId('bgOverlayVal');
+  if (ovv) ovv.textContent = bgSetting.overlay + '%';
+  var st = byId('bgStatus');
+  if (st) {
+    st.textContent = '現在の背景：' + (bgSetting.kind === 'image' ? '写真（白かぶせ ' + bgSetting.overlay + '%）'
+      : bgSetting.kind === 'color' ? '色（' + bgSetting.color + '）' : 'デフォルト');
+  }
+}
+function setBgBusy(busy) {
+  ['btnBgPick', 'btnBgReset'].forEach(function (id) {
+    var el = byId(id);
+    if (el) el.disabled = busy;
+  });
+  var pick = byId('btnBgPick');
+  if (pick) pick.textContent = busy ? '写真を読み込んでいます…' : '🖼 写真から選ぶ';
+}
+window.__bgPicked = function (dataUrl) {
+  setBgBusy(false);
+  if (!dataUrl) return;
+  bgSetting = { kind: 'image', color: '', data: dataUrl, overlay: bgSetting.overlay || 85 };
+  saveBgSetting();
+  applyBg();
+};
+function wireThemeBg() {
+  var tw = byId('themeSwatches');
+  if (tw) {
+    tw.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.theme-swatch') : null;
+      if (!btn) return;
+      var v = btn.getAttribute('data-theme');
+      themeName = (v && THEME_NAMES.indexOf(v) >= 0) ? v : '';
+      try { localStorage.setItem(THEME_KEY, themeName); } catch (e) {}
+      applyTheme();
+    });
+  }
+  var sw = byId('bgSwatches');
+  if (sw) {
+    sw.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.bg-swatch') : null;
+      if (!btn) return;
+      var v = btn.getAttribute('data-bg');
+      bgSetting = v === 'default'
+        ? { kind: 'default', color: '', data: '', overlay: bgSetting.overlay || 85 }
+        : { kind: 'color', color: v, data: '', overlay: bgSetting.overlay || 85 };
+      saveBgSetting();
+      applyBg();
+    });
+  }
+  var pick = byId('btnBgPick');
+  var fileInput = byId('bgFileInput');
+  if (pick) {
+    pick.addEventListener('click', function () {
+      setBgBusy(true);
+      if (bridgeHas(window.AndroidBg, 'pickImage')) {
+        try { window.AndroidBg.pickImage(); return; } catch (e) {}
+      }
+      if (fileInput) fileInput.click();
+      else setBgBusy(false);
+    });
+  }
+  if (fileInput) {
+    fileInput.addEventListener('change', function () {
+      var f = fileInput.files && fileInput.files[0];
+      fileInput.value = '';
+      if (!f) { setBgBusy(false); return; }
+      var url = URL.createObjectURL(f);
+      var img = new Image();
+      img.onload = function () {
+        var maxDim = 1080;
+        var scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * scale));
+        c.height = Math.max(1, Math.round(img.height * scale));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        window.__bgPicked(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); setBgBusy(false); };
+      img.src = url;
+    });
+  }
+  var reset = byId('btnBgReset');
+  if (reset) {
+    reset.addEventListener('click', function () {
+      bgSetting = { kind: 'default', color: '', data: '', overlay: 85 };
+      saveBgSetting();
+      applyBg();
+    });
+  }
+  var ov = byId('bgOverlay');
+  if (ov) {
+    ov.addEventListener('input', function () {
+      bgSetting.overlay = Math.min(97, Math.max(60, Number(ov.value) || 85));
+      saveBgSetting();
+      if (bgSetting.kind === 'image') applyBg();
+      else {
+        var ovv = byId('bgOverlayVal');
+        if (ovv) ovv.textContent = bgSetting.overlay + '%';
+      }
+    });
+  }
+  applyTheme();
+  applyBg();
+}
+
 /* ================= 初期化 ================= */
 function renderAll() {
   renderInfo();
@@ -1645,6 +1832,7 @@ function init() {
   wireFix();
   wireSheetActions();
   wireSettings();
+  wireThemeBg();
   wireGuide();
   renderAll();
   applyKeepScreenOn();
@@ -1662,5 +1850,7 @@ window.__app3x3 = {
   adVisibleForTab: adVisibleForTab,
   sheetFileName: sheetFileName,
   APP_VERSION: APP_VERSION,
-  APP_VERSION_CODE: APP_VERSION_CODE
+  APP_VERSION_CODE: APP_VERSION_CODE,
+  getTheme: function () { return themeName; },
+  getBg: function () { return bgSetting; }
 };

@@ -4,8 +4,13 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Context
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.os.Bundle
 import android.util.Base64
 import android.view.View
@@ -27,6 +32,7 @@ import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import java.io.ByteArrayOutputStream
 import java.io.File
 import org.json.JSONObject
 
@@ -38,7 +44,7 @@ import org.json.JSONObject
  * WebView ではできないことだけをブリッジで Android 側へ委ねます：
  * ファイル保存（SaveBridge）、シート共有（ShareBridge）、バックアップ
  * 読み込み（BackupBridge）、画面のスリープ防止（ScreenBridge）、
- * 更新確認・外部リンク（UpdateBridge）、バナー広告（BannerAd）、
+ * 更新確認・外部リンク（UpdateBridge）、背景写真（BgBridge）、バナー広告（BannerAd）、
  * 広告を消す買い切り（BillingBridge）。
  * データは WebView の localStorage に自動保存されます。
  * 録音・カメラ・OCR は使いません（権限も入れていません）。
@@ -49,6 +55,7 @@ class MainActivity : Activity() {
     private var bannerAd: BannerAd? = null
     private var saveBridge: SaveBridge? = null
     private var backupBridge: BackupBridge? = null
+    private var bgBridge: BgBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,6 +136,7 @@ class MainActivity : Activity() {
         register("AndroidScreen", ScreenBridge(this))
         register("AndroidUpdate", UpdateBridge(this))
         register("AndroidBilling", BillingBridge(this))
+        bgBridge = register("AndroidBg", BgBridge(this, webView))
     }
 
     @Deprecated("Deprecated in Java")
@@ -144,6 +152,9 @@ class MainActivity : Activity() {
         }
         if (requestCode == BackupBridge.REQUEST_PICK_BACKUP) {
             backupBridge?.handlePickResult(resultCode, data)
+        }
+        if (requestCode == BgBridge.REQUEST_PICK_BG) {
+            bgBridge?.handlePickResult(resultCode, data)
         }
     }
 
@@ -719,5 +730,135 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidBg.pickImage() から呼ばれ、写真を1枚選ばせて、
+     * 背景用に縮小した JPEG を data URL として window.__bgPicked へ返します
+     * （既存スコアシートアプリと同じ方式）。
+     * 選んだ写真は端末の外へ出ません（WebView の localStorage に保存されるだけ）。
+     */
+    class BgBridge(
+        private val context: Context,
+        private val webView: WebView
+    ) {
+        companion object {
+            // 1002=保存、1005=バックアップと衝突しない値
+            const val REQUEST_PICK_BG = 1006
+        }
+
+        /** 背景用の写真をドキュメントUIから選ぶ */
+        @JavascriptInterface
+        fun pickImage() {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                try {
+                    activity.startActivityForResult(intent, REQUEST_PICK_BG)
+                } catch (e: Exception) {
+                    notifyPicked("")
+                }
+            }
+        }
+
+        /** 写真選択の結果を受け取り、縮小して JS へ返す */
+        fun handlePickResult(resultCode: Int, data: Intent?) {
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                // キャンセルも知らせる（JS側の処理中表示を終わらせるため）
+                notifyPicked("")
+                return
+            }
+            Thread {
+                var dataUrl: String? = null
+                try {
+                    val bitmap = decodeImageDownscaled(context.contentResolver, uri, 1280)
+                    if (bitmap != null) {
+                        val baos = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                        dataUrl = "data:image/jpeg;base64," +
+                            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    }
+                } catch (e: Exception) {
+                    dataUrl = null
+                }
+                // 失敗時も空文字で知らせて処理中表示を終わらせる
+                notifyPicked(dataUrl ?: "")
+            }.start()
+        }
+
+        private fun notifyPicked(dataUrl: String) {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                webView.evaluateJavascript(
+                    "window.__bgPicked && window.__bgPicked(" +
+                        JSONObject.quote(dataUrl) + ")", null
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 画像を「長い辺が maxSide 以下」になるよう、デコード時にサンプリングして
+ * 読み込む共通処理（背景写真用。既存スコアシートアプリと同じ）。
+ * フル解像度のままデコードすると大きなカメラ写真でメモリ不足になるため、
+ * 画像の読み込みは必ずこの経路を通す。EXIF の向きも反映する。
+ */
+private fun decodeImageDownscaled(
+    resolver: ContentResolver,
+    uri: Uri,
+    maxSide: Int
+): Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longest / sample > maxSide) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+        applyExifOrientation(resolver, uri, decoded)
+    } catch (t: Throwable) {
+        null
+    }
+}
+
+/** EXIF の回転情報を Bitmap に反映する（回転が不要／失敗したときは元のまま） */
+private fun applyExifOrientation(
+    resolver: ContentResolver,
+    uri: Uri,
+    bitmap: Bitmap
+): Bitmap {
+    return try {
+        var result = bitmap
+        resolver.openInputStream(uri)?.use { input ->
+            val exif = ExifInterface(input)
+            val orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+            )
+            val degrees = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            if (degrees != 0f) {
+                val matrix = Matrix().apply { postRotate(degrees) }
+                val rotated = Bitmap.createBitmap(
+                    bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true
+                )
+                if (rotated !== bitmap) result = rotated
+            }
+        }
+        result
+    } catch (t: Throwable) {
+        bitmap
     }
 }
