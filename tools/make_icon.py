@@ -40,7 +40,8 @@ def vertical_gradient(size, top, bottom):
 
 
 def draw_ball(img, cx, cy, r):
-    """3x3公式ボール（黄色と青のパネル、グラデーション＋粒＋継ぎ目で質感）"""
+    """3x3公式ボール参考：黄色地＋青の太い帯パネル＋オレンジ継ぎ目＋粒感。
+    ボール上に「3x3」の文字のみ（メーカー・団体ロゴは入れない）。"""
     ball = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     px = ball.load()
     for y in range(r * 2):
@@ -49,36 +50,42 @@ def draw_ball(img, cx, cy, r):
             d2 = dx * dx + dy * dy
             if d2 > r * r:
                 continue
-            # 左上からの光
             light = max(0.0, 1.0 - math.sqrt((dx + r * 0.45) ** 2 + (dy + r * 0.5) ** 2) / (r * 1.9))
             edge = math.sqrt(d2) / r
-            # 3x3公式ボール：黄色地に左右の青パネル（曲線境界）
             nx, ny = dx / r, dy / r
-            boundary = 0.52 + 0.18 * ny * ny
-            if abs(nx) > boundary:
-                base = (18, 62, 160)      # 青パネル
-            elif abs(ny) > 0.78 and abs(nx) < 0.34:
-                base = (18, 62, 160)      # 上下中央の青パネル
+            # 公式ボールの青い帯：左右で太く、上下中央にも回り込む曲線パネル
+            boundary = 0.46 + 0.22 * ny * ny
+            if abs(nx) > boundary or (abs(ny) > 0.80 and abs(nx) < 0.30):
+                base = (16, 58, 150)       # 青パネル
             else:
-                base = (245, 183, 18)     # 黄色パネル
-            shade = 0.55 + 0.65 * light - 0.25 * edge * edge
+                base = (248, 186, 20)      # 黄色パネル
+            shade = 0.58 + 0.62 * light - 0.22 * edge * edge
             px[x, y] = tuple(min(255, int(c * shade)) for c in base) + (255,)
     d = ImageDraw.Draw(ball)
+    # 粒感（公式ボールの表面の凹凸）
     rng = random.Random(42)
-    for _ in range(1500):
+    for _ in range(1400):
         a = rng.uniform(0, math.tau)
         rr = r * math.sqrt(rng.uniform(0, 1)) * 0.98
         x, y = r + rr * math.cos(a), r + rr * math.sin(a)
-        d.ellipse([x - 1.4, y - 1.4, x + 1.4, y + 1.4], fill=(70, 50, 10, 55))
-    seam = (25, 25, 35, 255)
-    w = max(5, r // 28)
-    d.ellipse([2, 2, r * 2 - 2, r * 2 - 2], outline=seam, width=w)
+        dot = max(1.0, r * 0.008)
+        fill = (90, 60, 10, 30) if rng.random() < 0.6 else (255, 240, 190, 22)
+        d.ellipse([x - dot, y - dot, x + dot, y + dot], fill=fill)
+    # 継ぎ目はオレンジ（公式ボールどおり）
+    seam = (232, 92, 4, 255)
+    w = max(4, r // 30)
     d.line([(0, r), (r * 2, r)], fill=seam, width=w)
     d.line([(r, 0), (r, r * 2)], fill=seam, width=w)
-    # 左右の曲線（バスケットボールの継ぎ目）
     d.arc([-r * 0.55, r * 0.08, r * 0.75, r * 1.92], start=-78, end=78, fill=seam, width=w)
     d.arc([r * 1.25, r * 0.08, r * 2.55, r * 1.92], start=102, end=258, fill=seam, width=w)
-    # 円の外にはみ出した継ぎ目を消す
+    d.ellipse([2, 2, r * 2 - 2, r * 2 - 2], outline=(30, 30, 40, 255), width=w)
+    # 「3x3」の文字（公式ボールの表記位置＝右下寄り、少し傾ける）
+    label = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(label)
+    ld.text((r * 1.02, r * 1.30), "3x3", font=font(int(r * 0.50)),
+            fill=(18, 18, 22, 255), anchor="mm")
+    label = label.rotate(8, resample=Image.BICUBIC, center=(r * 1.02, r * 1.30))
+    ball.alpha_composite(label)
     mask = Image.new("L", (r * 2, r * 2), 0)
     ImageDraw.Draw(mask).ellipse([0, 0, r * 2, r * 2], fill=255)
     ball.putalpha(mask)
@@ -126,8 +133,10 @@ def draw_icon(size=SIZE, with_background=True):
     d.text((R(258), R(328)), "Team A", font=font(int(R(24))), fill=ink)
     d.text((R(258), R(570)), "Team B", font=font(int(R(24))), fill=ink)
     d.text((R(548), R(328)), "Running", font=font(int(R(22))), fill=ink, anchor="ma")
-    # チームファウル枠（1-6 / 7-9 / 10+ の並び）
+    # チームファウル枠（1-6 / 7-9 / 10+ の並び）とタイムアウト枠
     for top in (372, 614):
+        d.rectangle([R(262), R(top), R(288), R(top + 26)], outline=ink,
+                    width=max(1, int(R(2))))
         for i in range(6):
             x = R(300 + i * 23)
             d.rectangle([x, R(top), x + R(20), R(top + 20)], outline=ink, width=max(1, int(R(2))))
@@ -185,6 +194,9 @@ def main():
     play = ROOT / "play-assets"
     play.mkdir(parents=True, exist_ok=True)
     icon.resize((512, 512), Image.LANCZOS).save(play / "icon-512.png")
+    docs_img = ROOT / "docs/images"
+    docs_img.mkdir(parents=True, exist_ok=True)
+    icon.resize((512, 512), Image.LANCZOS).save(docs_img / "icon-512.png")
     densities = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
     for name, px in densities.items():
         out = RES / f"mipmap-{name}"
