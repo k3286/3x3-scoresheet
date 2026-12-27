@@ -200,15 +200,17 @@ h2:first-of-type { margin-top: 8px; }
 .dock-selected { font-size: 17px; font-weight: bold; margin: 10px 0 8px; }
 .dock-selected .sel-team-b { color: var(--team-b); }
 .dock-selected .sel-team-a { color: var(--accent-dark); }
-.dock-actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.dock-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
 .dock-actions button {
   border-radius: 10px; padding: 12px 2px; font-size: 16px; font-weight: bold;
   min-height: 62px; line-height: 1.25;
 }
 .act-score { background: var(--accent); color: #fff; border: none; }
-.act-ft { background: #fff; color: var(--accent); border: 2px solid var(--accent); font-size: 14px; }
+.act-ft { background: #fff; color: var(--accent); border: 2px solid var(--accent); font-size: 13px; white-space: nowrap; }
 .act-foul { background: #fff; color: var(--danger); border: 2px solid var(--danger); }
 .act-unsports { background: #fff; color: #6a1b9a; border: 2px solid #6a1b9a; font-size: 13px; }
+.act-technical { background: #fff; color: #ef6c00; border: 2px solid #ef6c00; font-size: 14px; }
+.act-disqualifying { background: #fff; color: #000; border: 2px solid #000; font-size: 14px; }
 .dock-actions button:disabled { opacity: .45; }
 .dock-empty { font-size: 14px; color: var(--muted); padding: 6px 0 2px; }
 @media (max-width: 430px) {
@@ -327,5 +329,5 @@ h2:first-of-type { margin-top: 8px; }
   #sheetPreview { width: 100%; height: auto; background: #fff; border: 1px solid #bbb; border-radius: 6px; }
   .sheet-scroll { max-height: none; }
   #sheetCanvas { max-width: 760px; margin: 0 auto; }
-  .dock-actions { grid-template-columns: repeat(5, 1fr); }
+  .dock-actions { grid-template-columns: repeat(4, 1fr); }
 }

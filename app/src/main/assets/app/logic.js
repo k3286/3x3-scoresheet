@@ -8,13 +8,16 @@
  *             protest: bool, protestTeam },
  *     teams: { A: { name, color, players: [{no, name} x5], onCourt: [idx...] },
  *              B: {...} },
- *     events: [ { id, type: 'score'|'foul'|'unsports'|'timeout',
+ *     events: [ { id, type: 'score'|'foul'|'unsports'|'technical'|'disqualifying'|'timeout',
  *                 team: 'A'|'B', player: idx|null,
  *                 points: 1|2, kind: 'field'|'ft', period: 'reg'|'ot' } ]
  *   }
  * ルール（河野さん承認済み 2026-12-27）:
  *   - 通常は21点先取、延長は先に2点を取ったチームの勝ち（2点差ではない）
- *   - アンスポーツマンライクは選手ごと2回で退場。チームファウルにも数える
+ *   - アンスポーツマンライク（U）・ディスクォリファイイング（D）は
+ *     チームファウル2つ分。U2回・D1回で退場（FIBA 3x3公式ルール）
+ *   - テクニカル（T）はチームファウル1つ分、相手にフリースロー1本
+ *   - チームファウル7〜9は相手フリースロー2本、10以上は2本＋ボール
  *   - タイムアウトは各チーム1回
  */
 (function (global) {
@@ -91,7 +94,7 @@
     if (Array.isArray(g.events)) {
       base.events = g.events.filter(function (e) {
         return e && (e.team === 'A' || e.team === 'B') &&
-          ['score', 'foul', 'unsports', 'timeout'].indexOf(e.type) >= 0;
+          ['score', 'foul', 'unsports', 'technical', 'disqualifying', 'timeout'].indexOf(e.type) >= 0;
       }).map(function (e, i) {
         return {
           id: e.id || ('e' + i),
@@ -137,6 +140,34 @@
    *   running:    ランニングスコアの記入列
    *               [{ team, total, player, points, kind, period, crossed:[到達した合計...] }]
    */
+  /* チームファウルを加算し、シートの枠マークを記録する。
+     通常・Tは次の枠にX。U・Dは1枠空けて、その次の枠に丸付きX（公式記入法）。
+     10以上の枠は '10+' 1つに集約する。 */
+  function addTeamFoul(st, team, count, circled) {
+    st.teamFouls[team] += count;
+    var box = st.teamFouls[team] >= 10 ? '10+' : st.teamFouls[team];
+    var existing = null;
+    st.foulMarks[team].forEach(function (m) { if (m.box === box) existing = m; });
+    if (existing) { if (circled) existing.circled = true; }
+    else st.foulMarks[team].push({ box: box, circled: !!circled });
+  }
+
+  /* ファウル記録直後の案内文（相手への罰則）。teamFoulsAfterは記録後の数 */
+  function foulPenaltyText(type, teamFoulsAfter, unsportsCount) {
+    if (type === 'technical') return '相手にフリースロー1本';
+    if (type === 'disqualifying') return '相手にフリースロー2本＋ボール';
+    if (type === 'unsports') {
+      if (unsportsCount >= UNSPORTS_LIMIT || teamFoulsAfter >= 10) {
+        return '相手にフリースロー2本＋ボール';
+      }
+      return '相手にフリースロー2本';
+    }
+    if (teamFoulsAfter >= 10) return 'チームファウル10以上：相手にフリースロー2本＋ボール';
+    if (teamFoulsAfter >= 7) return 'チームファウル7以上：相手にフリースロー2本';
+    if (teamFoulsAfter === 6) return 'チームファウル6：次から相手にフリースロー2本';
+    return '';
+  }
+
   function computeState(game) {
     var st = {
       score: { A: 0, B: 0 },
@@ -144,6 +175,8 @@
       otScore: { A: 0, B: 0 },
       teamFouls: { A: 0, B: 0 },
       unsports: { A: [0, 0, 0, 0, 0], B: [0, 0, 0, 0, 0] },
+      disqualified: { A: [false, false, false, false, false], B: [false, false, false, false, false] },
+      foulMarks: { A: [], B: [] },
       ejected: { A: [false, false, false, false, false], B: [false, false, false, false, false] },
       timeoutUsed: { A: false, B: false },
       winner: null,
@@ -162,13 +195,19 @@
           team: e.team, total: st.score[e.team], player: e.player,
           points: e.points, kind: e.kind, period: e.period, crossed: crossed
         });
-      } else if (e.type === 'foul') {
-        st.teamFouls[e.team] += 1;
-      } else if (e.type === 'unsports') {
-        st.teamFouls[e.team] += 1;
+      } else if (e.type === 'foul' || e.type === 'technical') {
+        addTeamFoul(st, e.team, 1, false);
+      } else if (e.type === 'unsports' || e.type === 'disqualifying') {
+        /* U・Dはチームファウル2つ分。シートは1枠空けて次の枠に丸付きX */
+        addTeamFoul(st, e.team, 2, true);
         if (e.player !== null && e.player !== undefined) {
-          st.unsports[e.team][e.player] += 1;
-          if (st.unsports[e.team][e.player] >= UNSPORTS_LIMIT) {
+          if (e.type === 'unsports') {
+            st.unsports[e.team][e.player] += 1;
+            if (st.unsports[e.team][e.player] >= UNSPORTS_LIMIT) {
+              st.ejected[e.team][e.player] = true;
+            }
+          } else {
+            st.disqualified[e.team][e.player] = true;
             st.ejected[e.team][e.player] = true;
           }
         }
@@ -201,10 +240,17 @@
         if (ot[e.team] >= OT_WIN_SCORE) return e.team;
       }
     }
-    /* 通常で21点先取（延長の記録が無いとき） */
+    /* 通常で21点先取（延長の記録が無いとき）。修正で両チーム21点以上に
+       なっていても、記録の順に先に21点へ到達したチームを勝ちとする */
     if (st.otScore.A + st.otScore.B === 0) {
-      if (st.regScore.A >= WIN_SCORE && st.regScore.A > st.regScore.B) return 'A';
-      if (st.regScore.B >= WIN_SCORE && st.regScore.B > st.regScore.A) return 'B';
+      var reg = { A: 0, B: 0 };
+      for (var j = 0; j < game.events.length; j++) {
+        var ev = game.events[j];
+        if (ev.type === 'score' && ev.period !== 'ot') {
+          reg[ev.team] += ev.points;
+          if (reg[ev.team] >= WIN_SCORE) return ev.team;
+        }
+      }
     }
     /* 試合終了を確定していて点差がある場合（時間切れ等） */
     if (game.finished && st.score.A !== st.score.B) {
@@ -240,6 +286,8 @@
     }
     if (e.type === 'foul') return period + who + ' ファウル';
     if (e.type === 'unsports') return period + who + ' アンスポーツマンライク';
+    if (e.type === 'technical') return period + who + ' テクニカルファウル';
+    if (e.type === 'disqualifying') return period + who + ' ディスクォリファイイングファウル（退場）';
     return period + who;
   }
 
@@ -256,6 +304,7 @@
     computeState: computeState,
     canRecord: canRecord,
     foulBoxMarks: foulBoxMarks,
+    foulPenaltyText: foulPenaltyText,
     eventLabel: eventLabel
   };
 
