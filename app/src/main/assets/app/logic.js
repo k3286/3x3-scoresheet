@@ -13,7 +13,7 @@
  *                 points: 1|2, kind: 'field'|'ft', period: 'reg'|'ot' } ]
  *   }
  * ルール（河野さん承認済み 2026-12-27）:
- *   - 通常は21点先取、延長は先に2点差（延長の得点差2）で勝ち
+ *   - 通常は21点先取、延長は先に2点を取ったチームの勝ち（2点差ではない）
  *   - アンスポーツマンライクは選手ごと2回で退場。チームファウルにも数える
  *   - タイムアウトは各チーム1回
  */
@@ -23,7 +23,7 @@
   var MAX_PLAYERS = 5;
   var ON_COURT = 3;
   var WIN_SCORE = 21;
-  var OT_WIN_DIFF = 2;
+  var OT_WIN_SCORE = 2;
   var UNSPORTS_LIMIT = 2;
 
   function emptyPlayers() {
@@ -132,7 +132,7 @@
    *   unsports:   { A: [選手ごと回数], B: [...] }
    *   ejected:    { A: [bool], B: [bool] } U2回で退場
    *   timeoutUsed:{ A: bool, B: bool }
-   *   winner:     'A'|'B'|null（21点先取／延長2点差／終了確定時のリード）
+   *   winner:     'A'|'B'|null（21点先取／延長で先に2点／終了確定時のリード）
    *   decidedBy:  '21'|'ot'|'finished'|null
    *   running:    ランニングスコアの記入列
    *               [{ team, total, player, points, kind, period, crossed:[到達した合計...] }]
@@ -180,7 +180,7 @@
     if (st.winner) {
       if (st.regScore[st.winner] >= WIN_SCORE && st.otScore.A + st.otScore.B === 0) {
         st.decidedBy = '21';
-      } else if (Math.abs(st.otScore.A - st.otScore.B) >= OT_WIN_DIFF) {
+      } else if (st.otScore[st.winner] >= OT_WIN_SCORE) {
         st.decidedBy = 'ot';
       } else {
         st.decidedBy = 'finished';
@@ -190,9 +190,17 @@
   }
 
   function decideWinner(game, st) {
-    /* 延長で2点差がついたら、その時点で勝ち（通常の合計は問わない） */
-    if (st.otScore.A - st.otScore.B >= OT_WIN_DIFF) return 'A';
-    if (st.otScore.B - st.otScore.A >= OT_WIN_DIFF) return 'B';
+    /* 延長は先に2点を取ったチームの勝ち（2点差ではない）。
+       修正で両チームとも2点以上になっている場合も、記録の順に
+       先に2点へ到達したチームを勝ちとする（通常の合計は問わない） */
+    var ot = { A: 0, B: 0 };
+    for (var i = 0; i < game.events.length; i++) {
+      var e = game.events[i];
+      if (e.type === 'score' && e.period === 'ot') {
+        ot[e.team] += e.points;
+        if (ot[e.team] >= OT_WIN_SCORE) return e.team;
+      }
+    }
     /* 通常で21点先取（延長の記録が無いとき） */
     if (st.otScore.A + st.otScore.B === 0) {
       if (st.regScore.A >= WIN_SCORE && st.regScore.A > st.regScore.B) return 'A';
@@ -239,7 +247,7 @@
     MAX_PLAYERS: MAX_PLAYERS,
     ON_COURT: ON_COURT,
     WIN_SCORE: WIN_SCORE,
-    OT_WIN_DIFF: OT_WIN_DIFF,
+    OT_WIN_SCORE: OT_WIN_SCORE,
     UNSPORTS_LIMIT: UNSPORTS_LIMIT,
     newGame: newGame,
     normalizeGame: normalizeGame,

@@ -324,7 +324,7 @@ function renderRecord() {
   var winnerText = '';
   if (st.winner) {
     var why = st.decidedBy === '21' ? '21点先取' :
-      st.decidedBy === 'ot' ? '延長で2点差' : '試合終了';
+      st.decidedBy === 'ot' ? '延長で先に2点' : '試合終了';
     winnerText = '<div class="board-winner">🏆 ' + esc(L.teamLabel(g, st.winner)) +
       ' の勝ち（' + why + '）</div>';
   }
@@ -335,7 +335,7 @@ function renderRecord() {
     '<div class="score b">' + st.score.B + '</div>' +
     '<div class="tname r">' + esc(L.teamLabel(g, 'B')) + '</div></div>' +
     '<div class="board-meta"><span>チームファウル <b>' + st.teamFouls.A + '</b></span>' +
-    '<span>' + (g.period === 'ot' ? '延長（先に2点差）' : '21点先取') + '</span>' +
+    '<span>' + (g.period === 'ot' ? '延長（先に2点）' : '21点先取') + '</span>' +
     '<span>チームファウル <b>' + st.teamFouls.B + '</b></span></div>' + winnerText;
   byId('periodReg').classList.toggle('on', g.period === 'reg');
   byId('periodOt').classList.toggle('on', g.period === 'ot');
