@@ -39,34 +39,58 @@ def vertical_gradient(size, top, bottom):
     return img
 
 
+def _upper_band_center(nx):
+    """写真の上部青帯の中心線。左端では中ほど、中央上で最も高く、
+    右端ではやや下がる弧（写真の3点を通る二次曲線）。"""
+    return -0.72 - 0.205 * nx + 0.305 * nx * nx
+
+
+def _upper_band_half(nx):
+    slope = -0.205 + 0.610 * nx
+    return 0.105 * math.sqrt(1 + slope * slope)
+
+
 def _upper_band_top(nx):
-    """写真の上部青帯の上縁（左で下がり、中央上が最も高い弧）。"""
-    return -0.82 + 0.40 * (nx - 0.30) ** 2 - 0.10 * nx
+    return _upper_band_center(nx) - _upper_band_half(nx)
 
 
 def _upper_band_bottom(nx):
-    return _upper_band_top(nx) + 0.27
+    return _upper_band_center(nx) + _upper_band_half(nx)
 
 
-def _left_panel_edge(ny):
-    """写真の左青パネルの右縁（中央で右へ張る曲線）。"""
-    return -0.58 + 0.30 * ny * ny - 0.08 * ny
+def _lower_band_center(nx):
+    """写真の下部青帯の中心線。左やや上、中央で下がり、右で上がる。"""
+    return 0.48 - 0.053 * nx - 0.166 * nx * nx
+
+
+def _lower_band_half(nx):
+    slope = -0.053 - 0.332 * nx
+    return 0.135 * math.sqrt(1 + slope * slope)
 
 
 def _lower_band_top(nx):
-    return 0.34 - 0.13 * nx
+    return _lower_band_center(nx) - _lower_band_half(nx)
 
 
 def _lower_band_bottom(nx):
-    return 0.68 - 0.11 * nx
+    return _lower_band_center(nx) + _lower_band_half(nx)
+
+
+def _left_panel_edge(ny):
+    """写真の左青パネルの右縁。中央で最も右へ張る曲線。"""
+    return -0.60 - 0.50 * ny * ny
 
 
 def is_blue_panel(nx, ny):
-    """公式ボール写真（正面）の青パネル：上部の斜め帯・左パネル・下部の帯。"""
-    upper = _upper_band_top(nx) < ny < _upper_band_bottom(nx)
-    left = nx < _left_panel_edge(ny) and -0.45 < ny < _lower_band_top(nx)
-    lower = _lower_band_top(nx) < ny < _lower_band_bottom(nx)
-    return upper or left or lower
+    """公式ボール写真（正面）の青パネル。
+    青帯は2本（上部を斜めに横切る帯と下部を横切る帯）で、
+    左側では大きな青パネルでつながり、下部帯の下の左端にも青が残る。"""
+    upper = abs(ny - _upper_band_center(nx)) < _upper_band_half(nx)
+    lower = abs(ny - _lower_band_center(nx)) < _lower_band_half(nx)
+    left = (nx < _left_panel_edge(ny)
+            and _upper_band_bottom(nx) < ny < _lower_band_top(nx))
+    left_bottom = nx < -0.80 + 0.10 * ny and _lower_band_bottom(nx) < ny < 0.82
+    return upper or left or lower or left_bottom
 
 
 def draw_ball(img, cx, cy, r):
@@ -87,30 +111,30 @@ def draw_ball(img, cx, cy, r):
             nz = math.sqrt(max(0.0, 1.0 - nx * nx - ny * ny))
             diffuse = max(0.0, nx * lx + ny * ly + nz * lz)
             if is_blue_panel(nx, ny):
-                base = (13, 52, 138)       # 写真の濃い青
+                base = (0, 62, 162)        # 写真の鮮やかな青
             elif ny > _lower_band_bottom(nx):
-                base = (238, 140, 6)       # 下部は橙寄りの黄色
+                base = (246, 146, 0)       # 下部は橙寄りの黄色
             else:
-                base = (250, 170, 10)      # 写真の山吹色
-            shade = 0.42 + 0.78 * diffuse
+                base = (253, 178, 0)       # 写真の明るい山吹色
+            shade = 0.78 + 0.36 * diffuse - 0.14 * (1.0 - nz) ** 2
             px[x, y] = tuple(min(255, int(c * shade)) for c in base) + (255,)
     # 革の細かい粒感：白は使わず、同系色の濃淡を密に
     grain = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     gd2 = ImageDraw.Draw(grain)
     rng = random.Random(42)
-    for _ in range(14000):
+    for _ in range(26000):
         a = rng.uniform(0, math.tau)
         rr = r * math.sqrt(rng.uniform(0, 1)) * 0.99
         x, y = r + rr * math.cos(a), r + rr * math.sin(a)
         nx, ny = (x - r) / r, (y - r) / r
         blue = is_blue_panel(nx, ny)
-        dot = max(0.8, r * rng.uniform(0.006, 0.013))
+        dot = max(0.6, r * rng.uniform(0.0035, 0.0075))
         if rng.random() < 0.55:
-            fill = (5, 22, 70, 40) if blue else (158, 98, 0, 36)
+            fill = (0, 30, 96, 34) if blue else (176, 108, 0, 30)
         else:
-            fill = (56, 108, 200, 32) if blue else (255, 208, 70, 30)
+            fill = (70, 130, 220, 26) if blue else (255, 214, 80, 24)
         gd2.ellipse([x - dot, y - dot * 0.85, x + dot, y + dot * 0.85], fill=fill)
-    ball.alpha_composite(grain.filter(ImageFilter.GaussianBlur(max(1, r // 160))))
+    ball.alpha_composite(grain.filter(ImageFilter.GaussianBlur(0.6)))
     d = ImageDraw.Draw(ball)
 
     def pt(nx, ny):
@@ -127,27 +151,27 @@ def draw_ball(img, cx, cy, r):
         curve(_lower_band_top, -0.98, 0.98),          # 下部青帯の上縁
         curve(_lower_band_bottom, -0.98, 0.98),       # 下部青帯の下縁
         [pt(_left_panel_edge(t), t) for t in
-         (-0.45 + 0.85 * i / 40 for i in range(41))],  # 左パネルの右縁
-        curve(lambda nx: -0.04 - 0.10 * nx - 0.06 * nx * nx, -0.92, 0.98),  # 中央の横継ぎ目
-        curve(lambda nx: 0.94 - 0.38 * nx * nx, -0.72, 0.72),      # 下部パネルの弧
+         (-0.30 + 0.66 * i / 40 for i in range(41))],  # 左パネルの右縁
+        curve(lambda nx: -0.03 - 0.12 * nx - 0.08 * nx * nx, -0.98, 0.98),  # 中央の横継ぎ目
+        curve(lambda nx: 0.78 - 0.18 * nx - 0.10 * nx * nx, -0.80, 0.92),  # 下部パネルの弧
     ]
-    w = max(4, r // 26)
+    w = max(3, r // 42)
     for path in seam_paths:
         d.line([(x, y + w * 0.45) for x, y in path], fill=(120, 52, 0, 160),
                width=w, joint="curve")
     for path in seam_paths:
-        d.line(path, fill=(233, 93, 4, 255), width=w, joint="curve")
+        d.line(path, fill=(232, 96, 0, 255), width=w, joint="curve")
     for path in seam_paths:
         d.line([(x, y - w * 0.45) for x, y in path], fill=(255, 150, 60, 110),
                width=max(2, w // 2), joint="curve")
     # 輪郭（写真の暗い縁）
-    d.ellipse([2, 2, r * 2 - 2, r * 2 - 2], outline=(46, 34, 20, 255), width=max(3, r // 40))
+    d.ellipse([2, 2, r * 2 - 2, r * 2 - 2], outline=(70, 48, 24, 255), width=max(2, r // 64))
     # 「3x3」の文字（写真の表記位置＝右下、少し傾ける）
     label = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
     ld = ImageDraw.Draw(label)
-    ld.text((r * 1.38, r * 1.18), "3x3", font=font(int(r * 0.42)),
+    ld.text((r * 1.44, r * 1.14), "3x3", font=font(int(r * 0.34)),
             fill=(16, 16, 20, 255), anchor="mm")
-    label = label.rotate(7, resample=Image.BICUBIC, center=(r * 1.38, r * 1.18))
+    label = label.rotate(13, resample=Image.BICUBIC, center=(r * 1.44, r * 1.14))
     ball.alpha_composite(label)
     mask = Image.new("L", (r * 2, r * 2), 0)
     ImageDraw.Draw(mask).ellipse([0, 0, r * 2, r * 2], fill=255)
