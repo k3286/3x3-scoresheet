@@ -5,8 +5,8 @@
  * 記録から自動記入する。保存・共有は Android ブリッジ（無ければダウンロード）。 */
 'use strict';
 
-var APP_VERSION = '1.1';
-var APP_VERSION_CODE = 2;
+var APP_VERSION = '1.2';
+var APP_VERSION_CODE = 3;
 var HELP_URL = 'https://k3286.github.io/3x3-scoresheet/help.html';
 var PRIVACY_URL = 'https://k3286.github.io/3x3-scoresheet/privacy-policy.html';
 var FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
@@ -416,7 +416,9 @@ function renderDock(st) {
       '<button type="button" class="act-score" data-record="score1">1点</button>' +
       '<button type="button" class="act-score" data-record="score2">2点</button>' +
       '<button type="button" class="act-ft" data-record="ft">フリースロー<br>1点</button>' +
-      '<button type="button" class="act-foul" data-record="foul">ファウル</button>' +
+      '<button type="button" class="act-foul" data-record="foulP">ファウル P<br>FTなし</button>' +
+      '<button type="button" class="act-foul" data-record="foulP1">ファウル P1<br>FT1本</button>' +
+      '<button type="button" class="act-foul" data-record="foulP2">ファウル P2<br>FT2本</button>' +
       '<button type="button" class="act-unsports" data-record="unsports">アンスポーツ<br>マンライク</button>' +
       '<button type="button" class="act-technical" data-record="technical">テクニカル</button>' +
       '<button type="button" class="act-disqualifying" data-record="disqualifying">失格（D）</button>' +
@@ -505,12 +507,15 @@ function onRecordAction(action) {
   if (action === 'score1') addEvent(Object.assign({}, base, { type: 'score' }));
   else if (action === 'score2') addEvent(Object.assign({}, base, { type: 'score', points: 2 }));
   else if (action === 'ft') addEvent(Object.assign({}, base, { type: 'score', kind: 'ft' }));
-  else if (['foul', 'unsports', 'technical', 'disqualifying'].indexOf(action) >= 0) {
+  else if (['foulP', 'foulP1', 'foulP2', 'unsports', 'technical', 'disqualifying'].indexOf(action) >= 0) {
     if (action === 'disqualifying' &&
         !window.confirm(L.playerLabel(g, t, idx) + ' のディスクォリファイイングファウル（即退場）として記録しますか？')) return;
-    addEvent(Object.assign({}, base, { type: action }));
+    var foulKind = action === 'foulP' ? 'P' : (action === 'foulP1' ? 'P1' : (action === 'foulP2' ? 'P2' : null));
+    addEvent(Object.assign({}, base, {
+      type: foulKind ? 'foul' : action, foulKind: foulKind
+    }));
     var st2 = state();
-    var penalty = L.foulPenaltyText(action, st2.teamFouls[t], st2.unsports[t][idx]);
+    var penalty = L.foulPenaltyText(foulKind ? 'foul' : action, st2.teamFouls[t], st2.unsports[t][idx], foulKind);
     if (st2.ejected[t][idx]) {
       /* 退場した選手はコートから外す（交代で補充する） */
       var court = g.teams[t].onCourt;
@@ -551,6 +556,7 @@ function wireRecord() {
   });
   byId('periodReg').addEventListener('click', function () { setPeriod('reg'); });
   byId('periodOt').addEventListener('click', function () { setPeriod('ot'); });
+  byId('btnTimeUp').addEventListener('click', onTimeUp);
   byId('btnUndo').addEventListener('click', undoLast);
 }
 function setPeriod(period) {
@@ -565,23 +571,58 @@ function setPeriod(period) {
   renderRecord();
 }
 
+/* 時間切れの案内（タイマー表示はなし。記録者が時間切れを伝える操作）。
+   通常で同点なら延長へ、点差があれば試合終了の確定へ案内する。
+   どちらも確認を挟み、間違えたら「通常」ボタン／試合終了チェックで戻れる */
+function onTimeUp() {
+  var g = game();
+  var st = state();
+  if (st.winner) {
+    toast('勝敗が決まっています');
+    return;
+  }
+  if (g.period === 'ot') {
+    toast('延長中です。先に2点を取ったチームの勝ちです');
+    return;
+  }
+  if (st.score.A === st.score.B) {
+    if (!window.confirm('時間切れで同点です（' + st.score.A + ' - ' + st.score.B + '）。\n' +
+        '延長に切り替えますか？（先に2点を取ったチームの勝ち）')) return;
+    g.period = 'ot';
+    saveDb();
+    renderRecord();
+    toast('延長に切り替えました。間違えたら「通常」で戻れます');
+    return;
+  }
+  var leader = st.score.A > st.score.B ? 'A' : 'B';
+  if (!window.confirm('時間切れです（' + st.score.A + ' - ' + st.score.B + '）。\n' +
+      L.teamLabel(g, leader) + ' の勝ちとして試合終了を確定しますか？')) return;
+  setFinished(true);
+  toast('試合終了を確定しました。間違えたら試合情報の「試合終了」チェックを外してください');
+}
+
 /* ================= 修正 ================= */
 var EVENT_TYPE_OPTIONS = [
   ['score1', '1点'], ['score2', '2点'], ['ft', 'フリースロー1点'],
-  ['foul', 'ファウル'], ['unsports', 'アンスポーツマンライク'],
+  ['foulP', 'ファウル P（FTなし）'], ['foulP1', 'ファウル P1（FT1本）'],
+  ['foulP2', 'ファウル P2（FT2本）'], ['unsports', 'アンスポーツマンライク'],
   ['technical', 'テクニカルファウル'], ['disqualifying', 'ディスクォリファイイング（退場）'],
   ['timeout', 'タイムアウト']
 ];
 function eventTypeKey(e) {
   if (e.type === 'score') return e.kind === 'ft' ? 'ft' : (e.points === 2 ? 'score2' : 'score1');
+  if (e.type === 'foul') return 'foul' + (e.foulKind || 'P');
   return e.type;
 }
 function applyEventType(e, key) {
-  if (key === 'score1') { e.type = 'score'; e.points = 1; e.kind = 'field'; }
-  else if (key === 'score2') { e.type = 'score'; e.points = 2; e.kind = 'field'; }
-  else if (key === 'ft') { e.type = 'score'; e.points = 1; e.kind = 'ft'; }
-  else if (key === 'timeout') { e.type = 'timeout'; e.player = null; }
-  else { e.type = key; }
+  if (key === 'score1') { e.type = 'score'; e.points = 1; e.kind = 'field';  e.foulKind = null; }
+  else if (key === 'score2') { e.type = 'score'; e.points = 2; e.kind = 'field';  e.foulKind = null; }
+  else if (key === 'ft') { e.type = 'score'; e.points = 1; e.kind = 'ft';  e.foulKind = null; }
+  else if (key === 'timeout') { e.type = 'timeout'; e.player = null; e.foulKind = null; }
+  else if (key === 'foulP' || key === 'foulP1' || key === 'foulP2') {
+    e.type = 'foul'; e.foulKind = key.slice(4);
+  }
+  else { e.type = key; e.foulKind = null; }
 }
 function renderFix() {
   var g = game();
@@ -869,6 +910,36 @@ function drawSheetInto(canvas) {
         sheetMarks.push({ kind: 'disqualifying', team: teamKey, player: idx, x: dx, y: ry + 4.3 });
       }
     });
+    /* 未登録の選手行の締め（既存スコアシート一般用と同じ形・試合前から）:
+       最後の登録選手の次の行は名前〜背番号を横線で消し、空行が複数あれば
+       アンスポーツマンライク欄に達してから斜線を最下行まで引いて、
+       後から選手を追記できないようにする。登録の合間の空行も横線で消す。
+       登録選手が1人もいないときは引かない（空欄シートとして使える） */
+    var nReg = 0;
+    team.players.forEach(function (p, idx) {
+      if ((p.name || '').trim() !== '' || (p.no || '').trim() !== '') nReg = idx + 1;
+    });
+    if (nReg > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#000';
+      team.players.forEach(function (p, idx) {
+        if (idx >= nReg) return;
+        if ((p.name || '').trim() !== '' || (p.no || '').trim() !== '') return;
+        var cyGap = ty + 9 + 8.6 * idx + 4.3;
+        line(tx, cyGap, tx + colUns, cyGap, 0.45);
+        sheetMarks.push({ kind: 'rosterClose', team: teamKey, row: idx, diagonal: false, x: tx, y: cyGap });
+      });
+      if (nReg < team.players.length) {
+        var cyClose = ty + 9 + 8.6 * nReg + 4.3;
+        line(tx, cyClose, tx + colUns, cyClose, 0.45);
+        var diagonal = nReg + 1 < team.players.length;
+        if (diagonal) {
+          line(tx + colUns, cyClose, tx + tw, ty + 9 + 8.6 * team.players.length - 0.5, 0.45);
+        }
+        sheetMarks.push({ kind: 'rosterClose', team: teamKey, row: nReg, diagonal: diagonal, x: tx, y: cyClose });
+      }
+      ctx.restore();
+    }
   }
   teamSection('A', 0);
   teamSection('B', 96);

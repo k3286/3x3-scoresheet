@@ -104,6 +104,9 @@
             ? e.player : null,
           points: e.points === 2 ? 2 : 1,
           kind: e.kind === 'ft' ? 'ft' : 'field',
+          /* 通常ファウルの区分 P/P1/P2。旧データ（区分なし）は null のまま */
+          foulKind: (e.type === 'foul' && ['P', 'P1', 'P2'].indexOf(e.foulKind) >= 0)
+            ? e.foulKind : null,
           period: e.period === 'ot' ? 'ot' : 'reg'
         };
       });
@@ -152,8 +155,14 @@
     else st.foulMarks[team].push({ box: box, circled: !!circled });
   }
 
-  /* ファウル記録直後の案内文（相手への罰則）。teamFoulsAfterは記録後の数 */
-  function foulPenaltyText(type, teamFoulsAfter, unsportsCount) {
+  /* ファウル記録直後の案内文（相手への罰則）。teamFoulsAfterは記録後の数。
+     通常ファウルは公式の区分 foulKind で罰則が変わる:
+       P = フリースローなし（オフェンスファウル等）
+       P1 = アーク内シュートへのファウル、フリースロー1本
+       P2 = アーク外シュートへのファウル、フリースロー2本
+     チームファウル7以上は区分によらずフリースロー2本、
+     10以上はフリースロー2本＋ボールに上書きされる */
+  function foulPenaltyText(type, teamFoulsAfter, unsportsCount, foulKind) {
     if (type === 'technical') return '相手にフリースロー1本';
     if (type === 'disqualifying') return '相手にフリースロー2本＋ボール';
     if (type === 'unsports') {
@@ -164,8 +173,13 @@
     }
     if (teamFoulsAfter >= 10) return 'チームファウル10以上：相手にフリースロー2本＋ボール';
     if (teamFoulsAfter >= 7) return 'チームファウル7以上：相手にフリースロー2本';
-    if (teamFoulsAfter === 6) return 'チームファウル6：次から相手にフリースロー2本';
-    return '';
+    var base = '';
+    if (foulKind === 'P1') base = '相手にフリースロー1本';
+    else if (foulKind === 'P2') base = '相手にフリースロー2本';
+    if (teamFoulsAfter === 6) {
+      return (base ? base + '。' : '') + 'チームファウル6：次から相手にフリースロー2本';
+    }
+    return base;
   }
 
   function computeState(game) {
@@ -284,7 +298,10 @@
     if (e.type === 'score') {
       return period + who + ' ' + (e.kind === 'ft' ? 'フリースロー1点' : e.points + '点');
     }
-    if (e.type === 'foul') return period + who + ' ファウル';
+    if (e.type === 'foul') {
+      /* 区分のある記録は P/P1/P2 を表示。旧データは従来どおり「ファウル」 */
+      return period + who + ' ファウル' + (e.foulKind ? '（' + e.foulKind + '）' : '');
+    }
     if (e.type === 'unsports') return period + who + ' アンスポーツマンライク';
     if (e.type === 'technical') return period + who + ' テクニカルファウル';
     if (e.type === 'disqualifying') return period + who + ' ディスクォリファイイングファウル（退場）';
