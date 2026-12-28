@@ -6,7 +6,7 @@
 # 広告を消す買い切り（Billing）の依存 AAR/JAR は ~/tools/dl/apkbuild/ の
 # 既存物を使い、マニフェスト統合・ライブラリリソース・--extra-packages・
 # クラスパスを手動で組み込む（かんたん作戦ボード／スコアシートと同じ方式）。
-# ML Kit OCR・録音・カメラは入れない。
+# ML Kit OCR・カメラは入れない（音声入力は Android 標準の SpeechRecognizer）。
 set -euo pipefail
 
 export JAVA_HOME="$HOME/tools/jdk17"
@@ -20,8 +20,8 @@ BUNDLETOOL="$HOME/tools/dl/bundletool-all-1.17.2.jar"
 PROJ="$HOME/workspace/3x3-scoresheet-android"
 SRC="$PROJ/app/src/main"
 WORK="$PROJ/build-work"
-VERSION_CODE=12
-VERSION_NAME="1.11"
+VERSION_CODE=13
+VERSION_NAME="1.12"
 OUT_APK="$PROJ/3x3-scoresheet-v${VERSION_CODE}.apk"
 OUT_AAB="$PROJ/3x3-scoresheet-v${VERSION_CODE}.aab"
 KT_SOURCES=(
@@ -207,7 +207,7 @@ unzip -lv "$OUT_APK" | grep -E "resources.arsc|classes.*dex"
 for s in AndroidAd setBannerVisible AndroidSave saveFile AndroidShare shareFile \
          AndroidBackup pickBackup AndroidScreen setKeepScreenOn AndroidUpdate \
          openStorePage openUrl AndroidBilling buyRemoveAds restorePurchases \
-         AndroidBg pickImage __bgPicked \
+         AndroidBg pickImage __bgPicked AndroidVoice startRecognition stopRecognition onVoiceResult onVoiceError \
          remove_ads ca-app-pub-3940256099942544/6300978111; do
   if grep -a -q "$s" "$WORK"/dex/classes*.dex; then
     echo "dex contains: $s"

@@ -97,6 +97,31 @@ h2:first-of-type { margin-top: 8px; }
 @media (max-width: 430px) {
   .form-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
 }
+/* 試合情報：既存一般用と同じ幅配分（大会名・カテゴリ全幅、日付は12分の5で1行、
+   その下に試合番号・開始時刻・コートを3つ並べる） */
+.form-grid.info-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.info-grid .span-all { grid-column: 1 / -1; }
+.info-grid .span-half { grid-column: span 6; }
+.info-grid .cell-d { grid-column: span 5; }
+.info-grid .cell-n { grid-column: 1 / span 4; }
+.info-grid .cell-t { grid-column: span 4; }
+.info-grid .cell-3 { grid-column: span 4; }
+/* 音声入力（欄横のマイク。既存一般用と同じ配置、タップしやすい大きさ） */
+.input-row { display: flex; gap: 6px; align-items: stretch; margin-top: 4px; }
+.input-row input { flex: 1; min-width: 0; margin-top: 0 !important; }
+.mic-btn {
+  flex-shrink: 0; width: 48px; min-height: 44px; padding: 0;
+  background: #f5f7fa; border: 1px solid #cfd8dc; border-radius: 6px;
+  font-size: 17px; line-height: 1;
+}
+.mic-btn.listening { background: #ef6c00; border-color: #ef6c00; }
+.mic-btn:disabled { opacity: .45; }
+.roster-head .input-row, .roster-table .input-row { margin-top: 4px; }
+.roster-table .input-row { margin-top: 0; align-items: center; }
+.roster-table .mic-btn { width: 42px; min-height: 40px; font-size: 15px; }
+/* 3列の狭い欄でも時刻・コート名が切れないように */
+.info-grid .cell-t input, .info-grid .cell-3 input { padding-left: 6px; padding-right: 2px; font-size: 15px; }
+.info-grid .cell-3 .mic-btn { width: 42px; }
 
 /* ===== 選手登録 ===== */
 .roster-team {

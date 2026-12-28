@@ -47,35 +47,36 @@
     <button id="btnNewGame" type="button" class="btn-newgame">＋ 新しい試合</button>
     <p class="hint">今の試合は「過去の試合」に自動で保存されます。チーム名・選手は「選手登録」タブで入力します。</p>
     <h2>試合情報</h2>
-    <div class="form-grid">
-      <label>大会名 <input type="text" id="gTournament" placeholder="例）さくらカップ"></label>
-      <label>日付 <span class="date-wrap"><input type="text" id="gDateText" placeholder="yyyy/mm/dd" readonly><input type="date" id="gDate" class="date-native" tabindex="-1" aria-label="日付を選ぶ"></span></label>
-      <label>開始時刻 <input type="time" id="gTime"></label>
-      <label>コート <input type="text" id="gCourt" placeholder="例）Bコート"></label>
-      <label>カテゴリ <input type="text" id="gCategory" placeholder="例）女子"></label>
-      <label>試合番号 <input type="text" id="gGameNo" placeholder="例）12"></label>
+    <div class="form-grid info-grid">
+      <label class="span-all">大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）さくらカップ"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label class="span-all">カテゴリ <span class="input-row"><input type="text" id="gCategory" placeholder="例）女子"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label class="cell-d">日付 <span class="date-wrap"><input type="text" id="gDateText" placeholder="yyyy/mm/dd" readonly><input type="date" id="gDate" class="date-native" tabindex="-1" aria-label="日付を選ぶ"></span></label>
+      <label class="cell-n">試合番号 <input type="text" id="gGameNo" placeholder="例）12"></label>
+      <label class="cell-t">開始時刻 <input type="time" id="gTime"></label>
+      <label class="cell-3">コート <span class="input-row"><input type="text" id="gCourt" placeholder="例）Bコート"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
     </div>
+    <p class="hint">チーム名は「選手登録」タブで入力します。🎤を押して話すと、その欄に音声入力できます。</p>
     <h2>審判・役員</h2>
     <div class="form-grid">
-      <label>審判 #1 <input type="text" id="gReferee1"></label>
-      <label>審判 #2 <input type="text" id="gReferee2"></label>
-      <label>スーパーバイザー <input type="text" id="gSupervisor"></label>
-      <label>スコアラー <input type="text" id="gScorer"></label>
-      <label>タイマー <input type="text" id="gTimer"></label>
-      <label>ショットクロック <input type="text" id="gShotClock"></label>
+      <label>審判 #1 <span class="input-row"><input type="text" id="gReferee1"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label>審判 #2 <span class="input-row"><input type="text" id="gReferee2"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label>スーパーバイザー <span class="input-row"><input type="text" id="gSupervisor"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label>スコアラー <span class="input-row"><input type="text" id="gScorer"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label>タイマー <span class="input-row"><input type="text" id="gTimer"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label>ショットクロック <span class="input-row"><input type="text" id="gShotClock"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
     </div>
     <h2>試合の設定</h2>
-    <div class="form-grid">
-      <label>1st possession（最初の攻撃）
+    <div class="form-grid info-grid">
+      <label class="span-half">1st possession（最初の攻撃）
         <select id="gFirstPossession">
           <option value="">未定</option>
           <option value="A">チームA</option>
           <option value="B">チームB</option>
         </select>
       </label>
-      <label class="check"><input type="checkbox" id="gFinished"> 試合終了（最終スコアを確定）</label>
-      <label class="check"><input type="checkbox" id="gProtest"> プロテスト（Game protest requested）あり</label>
-      <label>プロテストしたチーム名 <input type="text" id="gProtestTeam"></label>
+      <label class="span-half">プロテストしたチーム名 <span class="input-row"><input type="text" id="gProtestTeam"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label class="check span-all"><input type="checkbox" id="gFinished"> 試合終了（最終スコアを確定）</label>
+      <label class="check span-all"><input type="checkbox" id="gProtest"> プロテスト（Game protest requested）あり</label>
     </div>
     <p class="hint">通常は21点先取、延長は先に2点を取ったチームの勝ちです。タイムアウトは各チーム1回（30秒）。アンスポーツマンライクとディスクォリファイイングはチームファウル2つ分で、アンスポーツマンライク2回・ディスクォリファイイング1回で退場です。チームファウル7〜9は相手にフリースロー2本、10以上は2本＋ボールです。</p>
     <h2>過去の試合</h2>

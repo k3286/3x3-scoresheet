@@ -5,8 +5,8 @@
  * 記録から自動記入する。保存・共有は Android ブリッジ（無ければダウンロード）。 */
 'use strict';
 
-var APP_VERSION = '1.11';
-var APP_VERSION_CODE = 12;
+var APP_VERSION = '1.12';
+var APP_VERSION_CODE = 13;
 var HELP_URL = 'https://k3286.github.io/3x3-scoresheet/help.html';
 var PRIVACY_URL = 'https://k3286.github.io/3x3-scoresheet/privacy-policy.html';
 var FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
@@ -156,6 +156,85 @@ function switchTab(tab) {
   if (tab === 'roster') renderRoster();
 }
 
+/* ================= 音声入力（欄横のマイク） =================
+   既存一般用アプリの dictation と同じ形：マイクをタップするとひと言だけ
+   聞き取り、結果をその欄へ入れて保存ハンドラ（input イベント）を発火させる。
+   対象は試合情報タブの各欄と、選手登録タブのチーム名・選手名だけ。
+   ネイティブ側（MainActivity の VoiceBridge）が SpeechRecognizer で取得し、
+   window.onVoiceResult / window.onVoiceError で返す。押しても無反応に
+   ならないよう、開始・結果・エラーは必ずトーストで知らせる。 */
+var voiceFieldEl = null;   // 入力先の欄
+var voiceBtnEl = null;     // 聞き取り中のマイクボタン
+var voiceTimer = null;     // 結果が返らないときの安全タイマー
+function voiceErrorMessage(code) {
+  if (code === -1 || code === 9) return 'マイクの使用が許可されていません。端末の設定で許可してください';
+  if (code === -2) return '音声認識サービスが利用できません';
+  return '音声認識できませんでした';
+}
+function voiceReset() {
+  if (voiceTimer) { clearTimeout(voiceTimer); voiceTimer = null; }
+  if (voiceBtnEl) voiceBtnEl.classList.remove('listening');
+  document.querySelectorAll('.mic-btn').forEach(function (b) { b.disabled = false; });
+  voiceFieldEl = null;
+  voiceBtnEl = null;
+}
+function startVoiceDictation(btn, input) {
+  if (voiceBtnEl) { toast('音声入力中です。話してください'); return; }
+  if (!bridgeHas(window.AndroidVoice, 'startRecognition')) {
+    toast('音声入力はこの環境では使えません（Androidアプリで開いてください）');
+    return;
+  }
+  voiceFieldEl = input;
+  voiceBtnEl = btn;
+  btn.classList.add('listening');
+  document.querySelectorAll('.mic-btn').forEach(function (b) { b.disabled = b !== btn; });
+  toast('音声入力中…話してください');
+  if (bridgeHas(window.AndroidVoice, 'vibrate')) {
+    try { window.AndroidVoice.vibrate(50); } catch (e) {}
+  }
+  try {
+    window.AndroidVoice.startRecognition();
+  } catch (e) {
+    voiceReset();
+    toast('音声入力を開始できませんでした');
+    return;
+  }
+  /* 権限ダイアログ等で結果が返らないまま固まらないための安全策 */
+  voiceTimer = setTimeout(function () {
+    if (!voiceBtnEl) return;
+    if (bridgeHas(window.AndroidVoice, 'stopRecognition')) {
+      try { window.AndroidVoice.stopRecognition(); } catch (e) {}
+    }
+    voiceReset();
+    toast('音声認識できませんでした。もう一度お試しください');
+  }, 20000);
+}
+window.onVoiceResult = function (text) {
+  var el = voiceFieldEl;
+  voiceReset();
+  if (el && document.contains(el) && text) {
+    el.value = text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    toast('音声:『' + text + '』を入力しました');
+  } else {
+    toast('音声認識できませんでした');
+  }
+};
+window.onVoiceError = function (code) {
+  if (!voiceBtnEl) return; // 停止に伴う遅延エラーは表示しない
+  voiceReset();
+  toast(voiceErrorMessage(code) + '（エラー ' + code + '）');
+};
+document.addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('.mic-btn') : null;
+  if (!b || b.disabled) return;
+  e.preventDefault();
+  var scope = b.closest('label, td') || b.parentElement;
+  var input = scope ? scope.querySelector('input[type="text"]') : null;
+  if (!input) { toast('入力先の欄が見つかりませんでした'); return; }
+  startVoiceDictation(b, input);
+});
+
 /* ================= 試合情報 ================= */
 var INFO_FIELDS = [
   ['gTournament', 'tournament'], ['gTime', 'time'], ['gCourt', 'court'],
@@ -282,13 +361,15 @@ function renderRoster() {
     var rows = team.players.map(function (p, i) {
       return '<tr><td class="no-cell"><input type="text" inputmode="numeric" ' +
         'data-roster="' + t + ':' + i + ':no" value="' + esc(p.no) + '" aria-label="背番号"></td>' +
-        '<td><input type="text" data-roster="' + t + ':' + i + ':name" value="' + esc(p.name) + '" aria-label="名前"></td>' +
+        '<td><span class="input-row"><input type="text" data-roster="' + t + ':' + i + ':name" value="' + esc(p.name) + '" aria-label="名前">' +
+        '<button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></td>' +
         '<td class="place-cell">' + placeLabel(g, st, t, i) + '</td></tr>';
     }).join('');
     return '<div class="roster-team' + (t === 'B' ? ' team-b' : '') + '">' +
       '<h3>チーム' + t + '</h3>' +
       '<div class="roster-head">' +
-      '<label>チーム名<input type="text" data-team="' + t + ':name" value="' + esc(team.name) + '"></label>' +
+      '<label>チーム名<span class="input-row"><input type="text" data-team="' + t + ':name" value="' + esc(team.name) + '">' +
+      '<button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>' +
       '<label>ユニフォーム色<input type="text" data-team="' + t + ':color" value="' + esc(team.color) + '"></label>' +
       '</div>' +
       '<table class="roster-table"><tr><th>番号</th><th>名前</th><th>出場</th></tr>' + rows + '</table>' +
