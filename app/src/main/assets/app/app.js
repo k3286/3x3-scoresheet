@@ -5,14 +5,16 @@
  * 記録から自動記入する。保存・共有は Android ブリッジ（無ければダウンロード）。 */
 'use strict';
 
-var APP_VERSION = '1.12';
-var APP_VERSION_CODE = 13;
+var APP_VERSION = '1.13';
+var APP_VERSION_CODE = 14;
 var HELP_URL = 'https://k3286.github.io/3x3-scoresheet/help.html';
 var PRIVACY_URL = 'https://k3286.github.io/3x3-scoresheet/privacy-policy.html';
 var FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
 var UPDATE_INFO_URL = 'https://k3286.github.io/3x3-scoresheet/version.json';
 var UPDATE_DISMISS_KEY = 'scoresheet3x3-update-dismissed';
 var DB_KEY = 'scoresheet3x3-db-v1';
+var PRACTICE_DB_KEY = 'scoresheet3x3-practice-db-v1';
+var MODE_KEY = 'scoresheet3x3-mode-v1';
 var SETTINGS_KEY = 'scoresheet3x3-settings-v1';
 var MAX_ARCHIVE = 200;
 var L = window.Sheet3x3Logic;
@@ -41,7 +43,11 @@ function toast(msg) {
 }
 
 /* ================= データ ================= */
-var db = { current: null, archive: [] };
+var db = { current: null, archive: [] };       // 表示中モードのデータ
+var prodDb = null;                              // 本番データ
+var practiceDb = null;                          // 練習モードのデータ（完全分離）
+var practiceMode = false;
+var firstLaunch = false;
 var settings = { keepScreenOn: false, guideSeen: false };
 var ui = {
   tab: 'info',
@@ -86,21 +92,93 @@ function sampleGame() {
   return g;
 }
 
-function loadDb() {
+function readDb(key) {
   try {
-    var raw = localStorage.getItem(DB_KEY);
-    if (raw) {
-      var parsed = JSON.parse(raw);
-      if (parsed && parsed.current) {
-        db.current = L.normalizeGame(parsed.current);
-        db.archive = (Array.isArray(parsed.archive) ? parsed.archive : [])
-          .map(L.normalizeGame).slice(0, MAX_ARCHIVE);
-        return;
-      }
+    var raw = localStorage.getItem(key);
+    if (!raw) return null;
+    var parsed = JSON.parse(raw);
+    if (!parsed || !parsed.current) return null;
+    return {
+      current: L.normalizeGame(parsed.current),
+      archive: (Array.isArray(parsed.archive) ? parsed.archive : [])
+        .map(L.normalizeGame).slice(0, MAX_ARCHIVE)
+    };
+  } catch (e) { return null; }
+}
+function writeDb(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* 容量不足でも画面は続ける */ }
+}
+function emptyProdDb() {
+  var g = L.newGame();
+  g.info.date = todayText();
+  return { current: g, archive: [] };
+}
+function loadDb() {
+  prodDb = readDb(DB_KEY);
+  practiceDb = readDb(PRACTICE_DB_KEY);
+  firstLaunch = !prodDb && !practiceDb;
+  if (firstLaunch) {
+    /* 初回は練習モードの見本（初回案内）から始める。本番は空の試合 */
+    prodDb = emptyProdDb();
+    practiceDb = { current: sampleGame(), archive: [] };
+    practiceMode = true;
+  } else {
+    if (!prodDb) prodDb = emptyProdDb();
+    if (!practiceDb) {
+      /* v1.12以前はサンプル試合が本番データ側にあった。練習側へ移し、
+         本番にはサンプルを残さない（本番の試合は消さない） */
+      var samples = prodDb.archive.filter(function (g) { return g.sample; });
+      var currentSample = prodDb.current.sample ? prodDb.current : null;
+      practiceDb = {
+        current: currentSample || samples[0] || sampleGame(),
+        archive: samples.filter(function (g) { return g !== practiceDbCurrent(samples, currentSample); })
+      };
+      prodDb.archive = prodDb.archive.filter(function (g) { return !g.sample; });
+      if (currentSample) prodDb.current = emptyProdDb().current;
     }
-  } catch (e) { /* 壊れていたらサンプルから始める */ }
-  db.current = sampleGame();
-  db.archive = [];
+    try { practiceMode = localStorage.getItem(MODE_KEY) === 'practice'; } catch (e) { practiceMode = false; }
+  }
+  db = practiceMode ? practiceDb : prodDb;
+  saveDb();
+  writeDb(practiceMode ? DB_KEY : PRACTICE_DB_KEY, practiceMode ? prodDb : practiceDb);
+  try { localStorage.setItem(MODE_KEY, practiceMode ? 'practice' : 'prod'); } catch (e) {}
+}
+function practiceDbCurrent(samples, currentSample) {
+  return currentSample || samples[0] || null;
+}
+function isPractice() { return practiceMode; }
+function updatePracticeUI() {
+  var banner = byId('practiceBanner');
+  /* 初回案内中は案内バナーが知らせを兼ねるので帯は出さない（既存一般用と同じ） */
+  if (banner) banner.style.display = (practiceMode && ui.guideStep < 0) ? 'flex' : 'none';
+  var sec = byId('practiceSection');
+  if (sec) sec.style.display = practiceMode ? 'none' : '';
+}
+function setMode(practice) {
+  saveDb();
+  practiceMode = !!practice;
+  db = practiceMode ? practiceDb : prodDb;
+  ui.selected = null;
+  ui.swapPending = null;
+  ui.editingEventId = null;
+  try { localStorage.setItem(MODE_KEY, practiceMode ? 'practice' : 'prod'); } catch (e) {}
+  updatePracticeUI();
+  renderAll();
+}
+function enterPractice() {
+  if (practiceMode) return;
+  /* 練習データが空っぽなら見本を入れ直す（既存一般用と同じ） */
+  if (!gameHasContent(practiceDb.current) && !practiceDb.current.sample) {
+    practiceDb.current = sampleGame();
+  }
+  setMode(true);
+  toast('練習モードです。本番のデータには影響しません');
+}
+function exitPractice() {
+  if (!practiceMode) return;
+  if (ui.guideStep >= 0) endGuide();
+  setMode(false);
+  toast('本番に戻りました');
 }
 function loadSettings() {
   try {
@@ -113,7 +191,7 @@ function loadSettings() {
   } catch (e) { /* 既定値のまま */ }
 }
 function saveDb() {
-  try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch (e) { /* 容量不足でも画面は続ける */ }
+  writeDb(practiceMode ? PRACTICE_DB_KEY : DB_KEY, db);
 }
 function saveSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
@@ -281,13 +359,17 @@ function wireInfo() {
     if (gameHasContent(game()) &&
         !window.confirm('新しい試合を始めますか？\n今の試合は「過去の試合」に自動で保存されます。')) return;
     archiveCurrent();
-    db.current = L.newGame();
-    db.current.info.date = todayText();
+    if (practiceMode) {
+      db.current = sampleGame();
+    } else {
+      db.current = L.newGame();
+      db.current.info.date = todayText();
+    }
     ui.selected = null;
     ui.swapPending = null;
     saveDb();
     renderAll();
-    toast('新しい試合を始めました');
+    toast(practiceMode ? '見本のサンプル試合から始めました' : '新しい試合を始めました');
   });
 }
 function setFinished(on) {
@@ -1464,7 +1546,8 @@ function closeGameList() {
 }
 
 function exportBackup() {
-  var data = JSON.stringify({ app: 'scoresheet3x3', version: 1, db: db }, null, 2);
+  saveDb();
+  var data = JSON.stringify({ app: 'scoresheet3x3', version: 2, db: prodDb, practiceDb: practiceDb }, null, 2);
   var blob = new Blob([data], { type: 'application/json' });
   var now = new Date();
   var name = '3x3スコアシート_バックアップ_' + now.getFullYear() +
@@ -1478,10 +1561,23 @@ function importBackupText(text) {
     var parsed = JSON.parse(text);
     var src = parsed && parsed.db ? parsed.db : parsed;
     if (!src || !src.current) throw new Error('形式が違います');
-    if (!window.confirm('バックアップから戻しますか？\n今の試合と過去の試合は、バックアップの内容に置き換わります。')) return;
-    db.current = L.normalizeGame(src.current);
-    db.archive = (Array.isArray(src.archive) ? src.archive : [])
-      .map(L.normalizeGame).slice(0, MAX_ARCHIVE);
+    if (!window.confirm('バックアップから戻しますか？\n本番と練習モードの試合データは、バックアップの内容に置き換わります。')) return;
+    prodDb = {
+      current: L.normalizeGame(src.current),
+      archive: (Array.isArray(src.archive) ? src.archive : [])
+        .map(L.normalizeGame).slice(0, MAX_ARCHIVE)
+    };
+    /* 旧形式（version 1、練習データなし）の場合は練習側を消さない */
+    if (parsed.practiceDb && parsed.practiceDb.current) {
+      practiceDb = {
+        current: L.normalizeGame(parsed.practiceDb.current),
+        archive: (Array.isArray(parsed.practiceDb.archive) ? parsed.practiceDb.archive : [])
+          .map(L.normalizeGame).slice(0, MAX_ARCHIVE)
+      };
+      writeDb(PRACTICE_DB_KEY, practiceDb);
+    }
+    db = practiceMode ? practiceDb : prodDb;
+    writeDb(DB_KEY, prodDb);
     ui.selected = null;
     ui.swapPending = null;
     saveDb();
@@ -1542,16 +1638,15 @@ function wireSettings() {
     if (del) deleteArchivedGame(Number(del.dataset.deleteGame.split(':')[1]));
   });
   byId('btnGuideRestart').addEventListener('click', function () { startGuide(true); });
+  byId('btnPractice').addEventListener('click', enterPractice);
+  byId('btnExitPractice').addEventListener('click', exitPractice);
   byId('btnSampleDelete').addEventListener('click', function () {
-    if (!window.confirm('サンプル試合を削除しますか？\n本番の試合データは消えません。')) return;
-    db.archive = db.archive.filter(function (g) { return !g.sample; });
-    if (game().sample) {
-      db.current = L.newGame();
-      db.current.info.date = todayText();
-    }
+    if (!window.confirm('サンプル試合を削除しますか？\n練習モードのデータ（進行中の練習試合と過去の練習試合）が消えます。本番のデータは消えません。')) return;
+    practiceDb = { current: sampleGame(), archive: [] };
+    writeDb(PRACTICE_DB_KEY, practiceDb);
+    if (practiceMode) db = practiceDb;
     ui.selected = null;
     ui.swapPending = null;
-    saveDb();
     renderAll();
     toast('サンプル試合を削除しました');
   });
@@ -1618,8 +1713,10 @@ var GUIDE_STEPS = [
   { tab: 'sheet', text: 'スコアシートタブでは、記録が様式に自動で入ります。画像・PDFで保存したり、共有したりできます。' }
 ];
 function startGuide(restart) {
-  if (restart && !game().sample) {
-    archiveCurrent();
+  /* 初回案内は練習モードの見本を使う（既存一般用と同じ） */
+  if (!practiceMode) setMode(true);
+  if (restart) {
+    if (gameHasContent(game()) && !game().sample) archiveCurrent();
     db.current = sampleGame();
     ui.selected = null;
     ui.swapPending = null;
@@ -1627,6 +1724,7 @@ function startGuide(restart) {
     renderAll();
   }
   ui.guideStep = 0;
+  updatePracticeUI();
   showGuideStep();
 }
 function showGuideStep() {
@@ -1644,6 +1742,7 @@ function endGuide() {
   byId('guideBanner').style.display = 'none';
   settings.guideSeen = true;
   saveSettings();
+  updatePracticeUI();
 }
 function wireGuide() {
   byId('btnGuideClose').addEventListener('click', endGuide);
@@ -1918,7 +2017,8 @@ function init() {
   renderAll();
   applyKeepScreenOn();
   switchTab('info');
-  if (!settings.guideSeen && game().sample) startGuide(false);
+  updatePracticeUI();
+  if (!settings.guideSeen && practiceMode && game().sample) startGuide(false);
   setTimeout(function () { checkForUpdate(false); }, 1500);
 }
 document.addEventListener('DOMContentLoaded', init);
@@ -1932,6 +2032,11 @@ window.__app3x3 = {
   sheetFileName: sheetFileName,
   APP_VERSION: APP_VERSION,
   APP_VERSION_CODE: APP_VERSION_CODE,
+  isPractice: isPractice,
+  enterPractice: enterPractice,
+  exitPractice: exitPractice,
+  getProdDb: function () { return prodDb; },
+  getPracticeDb: function () { return practiceDb; },
   getTheme: function () { return themeName; },
   getBg: function () { return bgSetting; }
 };

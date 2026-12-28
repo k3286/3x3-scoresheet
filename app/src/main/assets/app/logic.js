@@ -70,6 +70,9 @@
       for (var k in base.info) {
         if (g.info[k] !== undefined) base.info[k] = g.info[k];
       }
+      /* プロテストは初期値OFF。保存値が真偽値の true のときだけONとし、
+         文字列 "false" 等でチェックが入って見える経路を断つ */
+      base.info.protest = g.info.protest === true;
     }
     ['A', 'B'].forEach(function (t) {
       var src = g.teams && g.teams[t];
