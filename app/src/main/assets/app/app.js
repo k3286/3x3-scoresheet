@@ -5,8 +5,8 @@
  * 記録から自動記入する。保存・共有は Android ブリッジ（無ければダウンロード）。 */
 'use strict';
 
-var APP_VERSION = '1.14';
-var APP_VERSION_CODE = 15;
+var APP_VERSION = '1.16';
+var APP_VERSION_CODE = 17;
 var HELP_URL = 'https://k3286.github.io/3x3-scoresheet/help.html';
 var PRIVACY_URL = 'https://k3286.github.io/3x3-scoresheet/privacy-policy.html';
 var FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
@@ -48,7 +48,7 @@ var prodDb = null;                              // 本番データ
 var practiceDb = null;                          // 練習モードのデータ（完全分離）
 var practiceMode = false;
 var firstLaunch = false;
-var settings = { keepScreenOn: false, guideSeen: false };
+var settings = { keepScreenOn: false, guideSeen: false, voiceVibrate: true };
 var ui = {
   tab: 'info',
   selected: null,        // { team, idx }
@@ -187,6 +187,7 @@ function loadSettings() {
       var p = JSON.parse(raw);
       settings.keepScreenOn = !!p.keepScreenOn;
       settings.guideSeen = !!p.guideSeen;
+      settings.voiceVibrate = p.voiceVibrate !== false;
     }
   } catch (e) { /* 既定値のまま */ }
 }
@@ -267,7 +268,7 @@ function startVoiceDictation(btn, input) {
   btn.classList.add('listening');
   document.querySelectorAll('.mic-btn').forEach(function (b) { b.disabled = b !== btn; });
   toast('音声入力中…話してください');
-  if (bridgeHas(window.AndroidVoice, 'vibrate')) {
+  if (settings.voiceVibrate && bridgeHas(window.AndroidVoice, 'vibrate')) {
     try { window.AndroidVoice.vibrate(50); } catch (e) {}
   }
   try {
@@ -381,19 +382,26 @@ function setFinished(on) {
   if (ui.tab === 'sheet') drawSheet();
 }
 
-function gameRowHtml(g, idx, source) {
+function gameRowHtml(g, idx, source, thin) {
   var st = L.computeState(g);
   var title = (g.info.tournament || '（大会名なし）') + '　' +
     L.teamLabel(g, 'A') + ' 対 ' + L.teamLabel(g, 'B');
   var sub = [g.info.date, g.info.gameNo ? '試合No.' + g.info.gameNo : '',
     g.sample ? 'サンプル試合' : ''].filter(Boolean).join('　');
-  return '<div class="game-row"><div class="game-main">' +
+  var btns = '<span class="archive-btns">' +
+    '<button type="button" data-open-game="' + source + ':' + idx + '">開く</button>' +
+    '<button type="button" data-delete-game="' + source + ':' + idx + '">削除</button></span>';
+  if (thin) {
+    return '<div class="game-row"><div class="game-row-main">' +
+      '<span class="game-row-date">' + esc(g.info.date || '') + '</span>' +
+      '<span class="game-row-title">' + esc(g.info.tournament || '（大会名なし）') + '</span>' +
+      '<span class="game-row-vs">' + esc(L.teamLabel(g, 'A') + ' 対 ' + L.teamLabel(g, 'B')) + '</span>' +
+      '<span class="game-row-score">' + st.score.A + ' - ' + st.score.B + '</span></div>' + btns + '</div>';
+  }
+  return '<div class="archive-item"><div class="game-main">' +
     '<div class="game-title">' + esc(title) + '</div>' +
     '<div class="game-sub">' + esc(sub) + '</div></div>' +
-    '<div class="game-score">' + st.score.A + ' - ' + st.score.B + '</div>' +
-    '<button type="button" class="btn-line btn-small" data-open-game="' + source + ':' + idx + '">開く</button>' +
-    '<button type="button" class="btn-line btn-small btn-danger-line" data-delete-game="' + source + ':' + idx + '">削除</button>' +
-    '</div>';
+    '<div class="game-score">' + st.score.A + ' - ' + st.score.B + '</div>' + btns + '</div>';
 }
 function renderArchiveList() {
   var el = byId('archiveList');
@@ -441,20 +449,20 @@ function renderRoster() {
   byId('rosterEditors').innerHTML = ['A', 'B'].map(function (t) {
     var team = g.teams[t];
     var rows = team.players.map(function (p, i) {
-      return '<tr><td class="no-cell"><input type="text" inputmode="numeric" ' +
+      return '<tr><td>' + (i + 1) + '</td><td class="no-cell"><input type="text" inputmode="numeric" placeholder="No." ' +
         'data-roster="' + t + ':' + i + ':no" value="' + esc(p.no) + '" aria-label="背番号"></td>' +
-        '<td><span class="input-row"><input type="text" data-roster="' + t + ':' + i + ':name" value="' + esc(p.name) + '" aria-label="名前">' +
+        '<td><span class="input-row"><input type="text" placeholder="選手氏名" data-roster="' + t + ':' + i + ':name" value="' + esc(p.name) + '" aria-label="名前">' +
         '<button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></td>' +
         '<td class="place-cell">' + placeLabel(g, st, t, i) + '</td></tr>';
     }).join('');
-    return '<div class="roster-team' + (t === 'B' ? ' team-b' : '') + '">' +
+    return '<div class="team-editor team-editor-' + t.toLowerCase() + '">' +
       '<h3>チーム' + t + '</h3>' +
-      '<div class="roster-head">' +
-      '<label>チーム名<span class="input-row"><input type="text" data-team="' + t + ':name" value="' + esc(team.name) + '">' +
-      '<button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>' +
-      '<label>ユニフォーム色<input type="text" data-team="' + t + ':color" value="' + esc(team.color) + '"></label>' +
+      '<div class="row">' +
+      '<input class="tname" type="text" placeholder="チーム名" data-team="' + t + ':name" value="' + esc(team.name) + '">' +
+      '<button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button>' +
+      '<input class="tcolor" type="text" placeholder="ユニフォーム色（例：白）" data-team="' + t + ':color" value="' + esc(team.color) + '">' +
       '</div>' +
-      '<table class="roster-table"><tr><th>番号</th><th>名前</th><th>出場</th></tr>' + rows + '</table>' +
+      '<table class="roster"><thead><tr><th style="width:8%">#</th><th style="width:16%">背番号</th><th>選手氏名</th><th style="width:18%">出場</th></tr></thead><tbody>' + rows + '</tbody></table>' +
       '</div>';
   }).join('');
 }
@@ -483,6 +491,7 @@ function playerPoints(st, team, idx) {
 }
 function foulZoneText(n) {
   if (n >= 10) return '（相手FT2本＋ボール）';
+  if (n === 9) return '（相手FT2本・次から＋ボール）';
   if (n >= 7) return '（相手FT2本）';
   if (n === 6) return '（次から相手FT2本）';
   return '';
@@ -548,7 +557,7 @@ function renderRecord() {
         (pts ? '<span class="pts-badge">' + pts + '点</span>' : '') + '</button>';
     }).join('');
     var toUsed = st.timeoutUsed[t];
-    return '<div class="team-panel' + (t === 'B' ? ' team-b' : '') + '">' +
+    return '<div class="team-panel panel-' + t.toLowerCase() + '">' +
       '<h3>' + esc(title) + '</h3>' +
       '<button type="button" class="btn-timeout" data-timeout="' + t + '"' +
       (toUsed ? ' disabled' : '') + '>' + (toUsed ? 'タイムアウト済み' : 'タイムアウト') + '</button>' +
@@ -587,7 +596,7 @@ function renderDock(st) {
       '<button type="button" class="act-disqualifying" data-record="disqualifying">失格（D）</button>' +
       '</div>';
   } else {
-    body = '<div class="dock-empty">コート内の選手をタップすると、得点・ファウルのボタンが出ます。交代はベンチの選手をタップしてください。</div>';
+    body = '<div class="dock-empty">コート内の選手をタップすると、得点・ファウルのボタンが出ます。交代はベンチの選手をタップしてください（デッドボールでチェックボール／フリースローの前のみ。ショット成功後は交代できません）。</div>';
   }
   byId('recordDock').innerHTML = lastHtml + body;
   var undoBtn = byId('btnUndoLast');
@@ -798,7 +807,7 @@ function renderFix() {
   var html = g.events.map(function (e, i) {
     if (e.type === 'score') runningScore[e.team] += e.points;
     var scoreText = runningScore.A + ' - ' + runningScore.B;
-    var row = '<button type="button" class="fix-row' +
+    var row = '<button type="button" class="fix-row fix-' + e.team.toLowerCase() + ' ' +
       (ui.editingEventId === e.id ? ' editing' : '') + '" data-fix-row="' + e.id + '">' +
       '<span class="fix-no">' + (i + 1) + '</span>' +
       '<span class="fix-label">' + esc(L.eventLabel(g, e)) + '</span>' +
@@ -970,6 +979,14 @@ function drawSheetInto(canvas) {
     }
     ctx.restore();
   }
+  /* 締めの二重線（未使用欄）。x,yは欄の左上、w,hは欄の大きさ */
+  function penDoubleLine(x, y, w, h) {
+    ctx.save();
+    ctx.strokeStyle = PEN;
+    line(x + 0.5, y + h / 2 - 0.7, x + w - 0.5, y + h / 2 - 0.7, 0.45);
+    line(x + 0.5, y + h / 2 + 0.7, x + w - 0.5, y + h / 2 + 0.7, 0.45);
+    ctx.restore();
+  }
   function penX(x, y, w, h) {
     ctx.save();
     ctx.strokeStyle = PEN;
@@ -1013,7 +1030,7 @@ function drawSheetInto(canvas) {
     }
   });
 
-  /* 左ボックス：Team A / Team B / 役員 */
+  /* 左ボックス：Team A / Team B / 審判・TO */
   var lb = SHEET.leftBox;
   rect(lb.x, lb.y, lb.w, lb.h, 0.5);
   line(lb.x, lb.y + 96, lb.x + lb.w, lb.y + 96, 0.5);
@@ -1027,6 +1044,12 @@ function drawSheetInto(canvas) {
     penText(team.name, ox + 20.1, oy + 6.1, 4.2, 'left', 76);
     text('Time out', ox + 8.5, oy + 12.7, 3.3);
     rect(ox + 11.1, oy + 13.5, 8, 5.6);
+    var closing = g.finished || !!st.winner;
+    if (closing && !st.timeoutUsed[teamKey]) {
+      /* 締め：未使用のタイムアウト欄に二重線（公式記入法） */
+      penDoubleLine(ox + 11.1, oy + 13.5, 8, 5.6);
+      sheetMarks.push({ kind: 'timeoutClose', team: teamKey, x: ox + 15.1, y: oy + 16.3 });
+    }
     if (st.timeoutUsed[teamKey]) {
       penX(ox + 11.1, oy + 13.5, 8, 5.6);
       sheetMarks.push({ kind: 'timeout', team: teamKey, x: ox + 15.1, y: oy + 16.3 });
@@ -1055,6 +1078,10 @@ function drawSheetInto(canvas) {
           ctx.restore();
         }
         sheetMarks.push({ kind: 'teamFoul', team: teamKey, box: b.n, circled: !!mark.circled, x: b.x + 4, y: b.y + 2.8 });
+      } else if (closing) {
+        /* 締め：未使用のチームファウル欄に二重線（公式記入法） */
+        penDoubleLine(b.x, b.y, 8, 5.6);
+        sheetMarks.push({ kind: 'teamFoulClose', team: teamKey, box: b.n, x: b.x + 4, y: b.y + 2.8 });
       }
     });
     /* 選手表 */
@@ -1081,6 +1108,13 @@ function drawSheetInto(canvas) {
         var ux = tx + colUns + 6.7 + k * 13.45;
         penText('U', ux, ry + 6.2, 4.4, 'center');
         sheetMarks.push({ kind: 'unsports', team: teamKey, player: idx, nth: k + 1, x: ux, y: ry + 4.3 });
+      }
+      if (closing && u === 1 && !st.disqualified[teamKey][idx]) {
+        /* 締め：アンスポーツマンライク使用枠と未使用枠の間に線 */
+        ctx.save(); ctx.strokeStyle = PEN;
+        line(tx + colUns + 13.45, ry + 0.6, tx + colUns + 13.45, ry + 8.0, 0.45);
+        ctx.restore();
+        sheetMarks.push({ kind: 'unsportsClose', team: teamKey, player: idx, x: tx + colUns + 13.45, y: ry + 4.3 });
       }
       if (st.disqualified[teamKey][idx]) {
         var dx = tx + colUns + 6.7 + Math.min(u, 1) * 13.45;
@@ -1529,7 +1563,7 @@ function renderGameList() {
   byId('gameListCount').textContent =
     '保存 ' + db.archive.length + '件中 ' + filtered.length + '件（最新20件まで表示）';
   byId('gameList').innerHTML = filtered.length
-    ? filtered.slice(0, 20).map(function (x) { return gameRowHtml(x.g, x.i, 'archive'); }).join('')
+    ? filtered.slice(0, 20).map(function (x) { return gameRowHtml(x.g, x.i, 'archive', true); }).join('')
     : '<p class="empty-note">該当する試合はありません。</p>';
 }
 function openGameList() {
@@ -1665,6 +1699,10 @@ function wireSettings() {
     });
     e.target.value = '';
   });
+  byId('chkVoiceVibrate').addEventListener('change', function (e) {
+    settings.voiceVibrate = e.target.checked;
+    saveSettings();
+  });
   byId('chkKeepScreenOn').addEventListener('change', function (e) {
     settings.keepScreenOn = e.target.checked;
     saveSettings();
@@ -1699,6 +1737,7 @@ function wireSettings() {
 }
 function applyKeepScreenOn() {
   byId('chkKeepScreenOn').checked = !!settings.keepScreenOn;
+  byId('chkVoiceVibrate').checked = settings.voiceVibrate !== false;
   if (bridgeHas(window.AndroidScreen, 'setKeepScreenOn')) {
     try { window.AndroidScreen.setKeepScreenOn(!!settings.keepScreenOn); } catch (e) {}
   }
@@ -1732,6 +1771,9 @@ function showGuideStep() {
   if (!step) { endGuide(); return; }
   byId('guideBanner').style.display = '';
   byId('guideProgress').textContent = (ui.guideStep + 1) + ' / ' + GUIDE_STEPS.length;
+  document.querySelectorAll('#guideBars span').forEach(function (s, i) {
+    s.classList.toggle('on', i <= ui.guideStep);
+  });
   byId('guideTitle').textContent = step.text;
   byId('btnGuidePrev').disabled = ui.guideStep === 0;
   byId('btnGuideNext').textContent = ui.guideStep === GUIDE_STEPS.length - 1 ? 'おわる' : '次へ →';

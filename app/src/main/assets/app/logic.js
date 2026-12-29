@@ -163,10 +163,12 @@
        P = フリースローなし（オフェンスファウル等）
        P1 = アーク内シュートへのファウル、フリースロー1本
        P2 = アーク外シュートへのファウル、フリースロー2本
-     チームファウル7以上は区分によらずフリースロー2本、
-     10以上はフリースロー2本＋ボールに上書きされる */
+     チームファウル7〜9はフリースロー2本、10以上は2本＋ボール。
+     ただし攻撃側ファウルはチームファウル加算のみでチェックボール
+     （10以上でもフリースローなし）。Pは攻撃側と守備側の両方を含むため、
+     7以上では両方の場合を案内する */
   function foulPenaltyText(type, teamFoulsAfter, unsportsCount, foulKind) {
-    if (type === 'technical') return '相手にフリースロー1本';
+    if (type === 'technical') return '相手にフリースロー1本（ポゼッションは移りません）';
     if (type === 'disqualifying') return '相手にフリースロー2本＋ボール';
     if (type === 'unsports') {
       if (unsportsCount >= UNSPORTS_LIMIT || teamFoulsAfter >= 10) {
@@ -174,13 +176,23 @@
       }
       return '相手にフリースロー2本';
     }
-    if (teamFoulsAfter >= 10) return 'チームファウル10以上：相手にフリースロー2本＋ボール';
-    if (teamFoulsAfter >= 7) return 'チームファウル7以上：相手にフリースロー2本';
+    if (teamFoulsAfter >= 10) {
+      if (foulKind === 'P') return 'チームファウル10以上：攻撃側ファウルならチェックボールのみ、守備側なら相手にフリースロー2本＋ボール';
+      return 'チームファウル10以上：相手にフリースロー2本＋ボール';
+    }
+    if (teamFoulsAfter === 9) {
+      if (foulKind === 'P') return 'チームファウル9：攻撃側ファウルならチェックボールのみ、守備側なら相手にフリースロー2本。次（10個目）から相手にフリースロー2本＋ボール';
+      return 'チームファウル9：相手にフリースロー2本。次（10個目）から相手にフリースロー2本＋ボール';
+    }
+    if (teamFoulsAfter >= 7) {
+      if (foulKind === 'P') return 'チームファウル7以上：攻撃側ファウルならチェックボールのみ、守備側なら相手にフリースロー2本';
+      return 'チームファウル7以上：相手にフリースロー2本';
+    }
     var base = '';
     if (foulKind === 'P1') base = '相手にフリースロー1本';
     else if (foulKind === 'P2') base = '相手にフリースロー2本';
     if (teamFoulsAfter === 6) {
-      return (base ? base + '。' : '') + 'チームファウル6：次から相手にフリースロー2本';
+      return (base ? base + '。' : '') + 'チームファウル6：次から相手にフリースロー2本（攻撃側ファウルを除く）';
     }
     return base;
   }
@@ -281,18 +293,6 @@
     return !st.winner;
   }
 
-  /*
-   * チームファウルのシート記入位置。
-   * 様式の区分: 1〜6（上段）、7・8・9（中段）、10+（下段）。
-   * 戻り値: 斜線を入れる枠の番号リスト（10以上は '10+' を1つだけ）
-   */
-  function foulBoxMarks(count) {
-    var marks = [];
-    for (var i = 1; i <= Math.min(count, 9); i++) marks.push(i);
-    if (count >= 10) marks.push('10+');
-    return marks;
-  }
-
   function eventLabel(game, e) {
     var team = teamLabel(game, e.team);
     var period = e.period === 'ot' ? '延長 ' : '';
@@ -323,7 +323,6 @@
     playerLabel: playerLabel,
     computeState: computeState,
     canRecord: canRecord,
-    foulBoxMarks: foulBoxMarks,
     foulPenaltyText: foulPenaltyText,
     eventLabel: eventLabel
   };

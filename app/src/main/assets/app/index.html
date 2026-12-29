@@ -16,6 +16,7 @@
     <button type="button" id="btnGuideClose" class="guide-close">閉じる</button>
   </div>
   <div id="guideTitle" class="guide-title"></div>
+  <div class="guide-bars" id="guideBars"><span></span><span></span><span></span><span></span><span></span></div>
   <div class="guide-nav">
     <button type="button" id="btnGuidePrev" class="btn-line btn-small">← 前へ</button>
     <button type="button" id="btnGuideNext" class="btn-line btn-small">次へ →</button>
@@ -49,19 +50,20 @@
 <main>
   <!-- ===== 試合情報 ===== -->
   <section id="tab-info" class="tabpage active">
-    <button id="btnNewGame" type="button" class="btn-newgame">＋ 新しい試合</button>
-    <p class="hint">今の試合は「過去の試合」に自動で保存されます。チーム名・選手は「選手登録」タブで入力します。</p>
+    <div class="danger-zone">
+      <button id="btnNewGame" type="button" class="danger">新しい試合（今の試合は過去の試合に自動保存）</button>
+    </div>
     <h2>試合情報</h2>
     <div class="form-grid info-grid">
-      <label class="span-all">大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）さくらカップ"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
+      <label class="span-all">大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）第○回 バスケットボール大会"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
       <label class="span-all">カテゴリ <span class="input-row"><input type="text" id="gCategory" placeholder="例）女子"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
       <label class="cell-d">日付 <span class="date-wrap"><input type="text" id="gDateText" placeholder="yyyy/mm/dd" readonly><input type="date" id="gDate" class="date-native" tabindex="-1" aria-label="日付を選ぶ"></span></label>
-      <label class="cell-n">試合番号 <input type="text" id="gGameNo" placeholder="例）12"></label>
-      <label class="cell-t">開始時刻 <input type="time" id="gTime"></label>
+      <label class="cell-n">試合No. <span class="input-row"><input type="text" id="gGameNo" placeholder="例）2"></span></label>
+      <label class="cell-t">開始時間 <input type="time" id="gTime"></label>
       <label class="cell-3">コート <span class="input-row"><input type="text" id="gCourt" placeholder="例）Bコート"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
     </div>
-    <p class="hint">チーム名は「選手登録」タブで入力します。🎤を押して話すと、その欄に音声入力できます。</p>
-    <h2>審判・役員</h2>
+    <p class="hint">チーム名は「選手登録」タブで入力します。</p>
+    <h2>審判・TO</h2>
     <div class="form-grid">
       <label>審判 #1 <span class="input-row"><input type="text" id="gReferee1"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
       <label>審判 #2 <span class="input-row"><input type="text" id="gReferee2"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
@@ -70,7 +72,7 @@
       <label>タイマー <span class="input-row"><input type="text" id="gTimer"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
       <label>ショットクロック <span class="input-row"><input type="text" id="gShotClock"><button type="button" class="mic-btn" title="音声入力" aria-label="音声入力">🎤</button></span></label>
     </div>
-    <h2>試合の設定</h2>
+    <h2>ルール設定</h2>
     <div class="form-grid info-grid">
       <label class="span-half">1st possession（最初の攻撃）
         <select id="gFirstPossession">
@@ -84,6 +86,11 @@
       <label class="check span-all"><input type="checkbox" id="gProtest"> プロテスト（Game protest requested）あり</label>
     </div>
     <p class="hint">通常は21点先取、延長は先に2点を取ったチームの勝ちです。タイムアウトは各チーム1回（30秒）。アンスポーツマンライクとディスクォリファイイングはチームファウル2つ分で、アンスポーツマンライク2回・ディスクォリファイイング1回で退場です。チームファウル7〜9は相手にフリースロー2本、10以上は2本＋ボールです。</p>
+    <div id="practiceSection">
+      <h2>練習モード</h2>
+      <p class="hint">架空のサンプル試合（さくら対ひまわり）で、得点やファウル・交代の入力を練習できます。審判・TOも見本が入っています。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。</p>
+      <button id="btnPractice" type="button" class="practice-open">🎓 練習モードで開く</button>
+    </div>
     <h2>過去の試合</h2>
     <p class="hint">最新10件まで表示します（保存は最大200件）。古い試合は設定タブの「試合一覧」で検索できます。</p>
     <div id="archiveList"></div>
@@ -125,6 +132,7 @@
 
   <!-- ===== スコアシート ===== -->
   <section id="tab-sheet" class="tabpage">
+    <p class="hint">3x3のスコアシートと同じレイアウトの様式に、記録した内容をそのまま描いたシートです。保存・共有のボタンはシートの下にあります。</p>
     <div class="sheet-zoom">
       <button id="btnZoomOut" type="button">－ 縮小</button>
       <span id="zoomLabel">100%</span>
@@ -134,15 +142,19 @@
     <div class="sheet-scroll" id="sheetScroll">
       <canvas id="sheetCanvas" width="2100" height="2970"></canvas>
     </div>
-    <p class="hint">記録した得点・ファウル・タイムアウトが、この様式に自動で入ります。ランニングスコアの記号は、1点＝斜線、2点＝丸で囲む、フリースロー＝黒丸です。ピンチで拡大もできます。</p>
+    <p class="hint">ランニングスコアの記号は、1点＝斜線、2点＝丸で囲む、フリースロー＝黒丸です。ピンチで拡大もできます。</p>
     <div class="sheet-finish">
       <label class="check"><input type="checkbox" id="sFinished"> 試合終了（最終スコアを確定）</label>
     </div>
-    <div class="sheet-actions">
-      <button type="button" data-act="saveImage" class="btn-primary">🖼 画像を保存</button>
-      <button type="button" data-act="shareImage" class="btn-line">📤 画像を共有</button>
-      <button type="button" data-act="savePdf" class="btn-line">📄 PDFで保存</button>
-      <button type="button" data-act="sharePdf" class="btn-line">📤 PDFを共有</button>
+    <div class="sheet-actions sheet-actions-bottom">
+      <span class="sa-group">
+        <button type="button" data-act="saveImage">🖼 画像として保存</button>
+        <button type="button" data-act="shareImage">📤 画像を共有</button>
+      </span>
+      <span class="sa-group">
+        <button type="button" data-act="savePdf">📄 PDFで保存</button>
+        <button type="button" data-act="sharePdf">📤 PDFを共有</button>
+      </span>
     </div>
   </section>
 
@@ -162,24 +174,18 @@
     <div id="settingsMain">
       <h2>設定・その他</h2>
       <h2>試合一覧</h2>
-      <p class="hint">過去の試合を一覧で見返せます（最大200件まで保存、表示は最新20件まで）。検索と月での絞り込みができます。</p>
+      <p class="hint">過去の試合を細い行の一覧で見返せます（最大200件まで保存、表示は最新20件まで）。検索と月での絞り込みができます。</p>
       <div><button id="btnOpenGameList" type="button" class="btn-line">📋 試合一覧を開く</button></div>
-
-      <div id="practiceSection">
-        <h2>練習モード</h2>
-        <p class="hint">架空のサンプル試合（さくら対ひまわり）で、得点やファウル・交代の入力を練習できます。選手・審判・役員も見本が入っています。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。</p>
-        <button id="btnPractice" type="button" class="practice-open">🎓 練習モードで開く</button>
-      </div>
 
       <h2>初回案内・サンプル試合</h2>
       <p class="hint">初めて開いたときに表示される案内（サンプル試合「さくら対ひまわり」で、選手登録→記録→交代→シートの順に練習できます）を、もう一度最初から見ることができます。サンプル試合は練習モード側に保存され、本番のデータとは別です。「サンプル試合を削除」を押すと、練習モードのデータ（進行中の練習試合と過去の練習試合）が消えます。本番のデータは消えません。</p>
       <div>
         <button id="btnGuideRestart" type="button" class="btn-line">🎓 初回案内をもう一度見る</button>
-        <button id="btnSampleDelete" type="button" class="btn-line">🗑 サンプル試合を削除</button>
+        <button id="btnSampleDelete" type="button" class="btn-line guide-delete-btn">🗑 サンプル試合を削除</button>
       </div>
 
       <h2>バックアップ</h2>
-      <p class="hint">試合データを1つのファイルに書き出しておくと、機種変更や故障のときに、そのファイルから元通りに戻せます。進行中の試合・過去の試合・練習モードのデータが全部入ります。</p>
+      <p class="hint">試合データを1つのファイルに書き出しておくと、機種変更や故障のときに、そのファイルから元通りに戻せます。進行中の試合・過去の試合・練習モードのデータが全部入ります。書き出したファイルは、Googleドライブなどに置いておくと安心です。</p>
       <div>
         <button id="btnBackupExport" type="button" class="btn-line">💾 バックアップを書き出す</button>
         <button id="btnBackupImport" type="button" class="btn-line">📂 バックアップから戻す</button>
@@ -226,8 +232,13 @@
       </label>
       <p class="hint" id="bgStatus"></p>
 
+      <h2>音声入力</h2>
+      <div class="form-grid checks">
+        <label class="check"><input type="checkbox" id="chkVoiceVibrate"> 音声入力の振動（開始・記録の合図）</label>
+      </div>
+      <p class="hint">音声入力で聞き取りが始まったときと、記録が入ったときに振動で知らせます。振動が不要な場合はオフにしてください。設定はこの端末にだけ保存されます。</p>
       <h2>広告</h2>
-      <p class="hint">本アプリは無料で、試合情報タブと設定タブ（試合一覧画面を含む）の下部にバナー広告を表示します。買い切り（¥500）で広告を消すこともできます（購入後はすべての広告が表示されなくなります）。購入いただくと、アプリの開発・運営の活動費に役立ちます。</p>
+      <p class="hint">本アプリは無料で、試合情報タブと設定タブ（試合一覧画面を含む）の下部にバナー広告を表示します。買い切りで広告を消すこともできます（購入後はすべての広告が表示されなくなります）。購入いただくと、アプリの開発・運営の活動費に役立ちます。</p>
       <div>
         <button id="btnRemoveAds" type="button" class="btn-line">🚫 広告を消す（買い切り）</button>
         <button id="btnRestorePurchase" type="button" class="btn-line">↩ 購入を復元</button>
