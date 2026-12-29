@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """バスケ スコアシート - 3x3用 アイコン生成。
 
-河野さん承認済みアイコン画像（2026-12-28）を原画として、
+河野さん承認済みアイコン画像（2026-12-29、シート幅・ボール大きさと位置を既存に合わせた版）を原画として、
 play-assets/icon-512.png、docs/images/icon-512.png、各密度 mipmap、
 adaptive foreground（432px、安全域に収まるよう縮小配置）を生成する。
 """
@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RES = ROOT / "app/src/main/res"
 SOURCE = (ROOT / "play-assets"
-          / "media-generation-0-df629812-86fe-418e-a654-12febc320449.webp")
+          / "media-generation-3x3-2-2-2-3x3-3x3-3x3-0-0a35d0e2-343d-4192-9741-aa489b9c45ea.webp")
 DENSITIES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 
 
